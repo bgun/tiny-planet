@@ -1,0 +1,17 @@
+{
+  "name": "tiny-planet",
+  "private": true,
+  "scripts": {
+    "setup": "npm install && npm --prefix game install && npm --prefix mobile install",
+    "dev": "concurrently --raw --kill-others \"npm --prefix game run dev\" \"npm --prefix mobile start\"",
+    "dev:tunnel": "concurrently --raw --kill-others \"GAME_BASE=/game/ npm --prefix game run dev\" \"cd mobile && EXPO_PUBLIC_GAME_VIA_METRO=1 npx expo start --tunnel ngrok\"",
+    "dev:game": "npm --prefix game run dev",
+    "dev:mobile": "npm --prefix mobile start",
+    "test": "npm --prefix game test",
+    "typecheck": "npm --prefix game run typecheck && cd mobile && npx tsc --noEmit",
+    "models:export": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python models/export_glb.py"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}
