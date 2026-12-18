@@ -50,7 +50,7 @@ export const MainMenu = ({
               vs AI
             </Toggle>
             <Toggle active={false} onClick={() => {}} disabled>
-              Online <span className="block text-[11px] font-normal">coming back soon</span>
+              Online <span className="block text-2xs font-normal">coming back soon</span>
             </Toggle>
           </div>
         </section>
@@ -60,7 +60,7 @@ export const MainMenu = ({
             {TIME.dayOptions.map((n) => (
               <Toggle key={n} active={maxDays === n} onClick={() => setMaxDays(n)}>
                 {n} days
-                <span className="block text-[11px] font-normal text-slate-300">{minutes(n)} min</span>
+                <span className="block text-2xs font-normal text-slate-300">{minutes(n)} min</span>
               </Toggle>
             ))}
           </div>

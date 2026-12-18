@@ -18,7 +18,7 @@ import {
   unitDef,
   type Check,
 } from '../engine/logic';
-import { BUILDINGS, ECONOMY, FORTIFICATIONS, FORTIFIED_HEX, TERRAIN, TIME, UNITS, WOLVES, type BuildingId, type UnitId } from '../rules';
+import { BUILDINGS, ECONOMY, FORTIFICATIONS, FORTIFIED_HEX, TERRAIN, UNITS, WOLVES, type BuildingId, type UnitId } from '../rules';
 import { mmss } from './clock';
 import { ResourceList } from './format';
 import { ownerOf } from '../engine/state';
@@ -47,7 +47,7 @@ const ActionButton = ({
       {detail && <span className="text-xs text-emerald-300">{detail}</span>}
     </span>
     <span className="text-xs text-slate-300">{cost}</span>
-    {check && <span className="text-[11px] text-amber-300">{check.reason}</span>}
+    {check && <span className="text-2xs text-amber-300">{check.reason}</span>}
   </button>
 );
 
@@ -123,7 +123,16 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
         </button>
       </div>
 
-      {structure?.kind === 'building' && !structure.burned && (
+      {structure?.kind === 'building' && structure.site && (
+        <div className="mt-2 rounded-xl bg-amber-500/15 px-3 py-2 text-sm text-amber-200">
+          🔨{' '}
+          {structure.site.arrived
+            ? `Being built: ${Math.ceil(structure.site.left)} s left`
+            : 'A villager is walking over to build this'}
+          {structure.burned ? ' (restoring)' : ''}
+        </div>
+      )}
+      {structure?.kind === 'building' && !structure.burned && !structure.site && (
         <div className="mt-2 text-sm text-slate-300">
           Produces <ResourceList value={buildingOutput(world, tile, structure.building)} sign /> a minute.{' '}
           {buildingDef(structure.building).description}
@@ -141,8 +150,9 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
       )}
       {structure?.kind === 'settlement' && (
         <div className="mt-2 text-sm text-slate-300">
-          👥 {structure.villagers} free villager{structure.villagers === 1 ? '' : 's'} · next in {mmss(TIME.beat - structure.growth)}
-          {structure.growth >= TIME.beat - 0.05 ? ' (needs more food)' : ''}
+          👥 {structure.villagers} free villager{structure.villagers === 1 ? '' : 's'} · next in {mmss((ECONOMY.growthSeconds - structure.growth) / (state.players[structure.owner].growthRate ?? 1))}
+          {(state.players[structure.owner].growthRate ?? 1) > 1.05 ? ` (×${(state.players[structure.owner].growthRate ?? 1).toFixed(1)} from spare food)` : ''}
+          {structure.growth >= ECONOMY.growthSeconds - 0.05 ? ' (needs more food)' : ''}
         </div>
       )}
 
@@ -164,10 +174,10 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
             const def = unitDef(u.type);
             const mine = u.owner === p && myTurn;
             return (
-              <div key={u.id} className="flex items-center gap-2 rounded-xl bg-slate-800/70 px-3 py-2 text-sm">
+              <div key={u.id} className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-800/70 px-3 py-2 text-sm">
                 <span className="h-2.5 w-2.5 rounded-full" style={{ background: state.players[u.owner].color }} />
                 <span className="font-semibold">{def.name}</span>
-                <span className="text-xs text-slate-400">
+                <span className="whitespace-nowrap text-xs text-slate-400">
                   ⚔️{def.power} · 🏃{def.speed}/min{u.path.length ? ' · walking' : ''}
                 </span>
                 {mine && !moving && (

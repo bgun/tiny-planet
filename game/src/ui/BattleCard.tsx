@@ -31,7 +31,7 @@ const Side = ({
         <span className="h-2.5 w-2.5 rounded-full" style={{ background: color }} />
         {title}
       </div>
-      <div className="mt-0.5 text-[11px] text-slate-400">
+      <div className="mt-0.5 text-2xs text-slate-400">
         ⚔️ {power(side.before)}
         {walls ? ` + 🛡️ ${walls.defense}` : ''}
       </div>
@@ -52,7 +52,7 @@ const Side = ({
         )}
         {side.before.length === 0 && !walls && <div className="text-slate-500">nobody</div>}
       </div>
-      <div className="mt-2 text-[11px] text-slate-400">
+      <div className="mt-2 text-2xs text-slate-400">
         {side.before.length ? `${survivors} of ${side.before.length} survived` : ''}
       </div>
     </div>
@@ -112,7 +112,7 @@ export const BattleCard = ({
           {battle.captured && <div className="mt-0.5 font-semibold text-amber-300">Captured: {battle.captured}</div>}
         </div>
 
-        <div className="mt-2 text-center text-[11px] text-slate-500">Tap to close</div>
+        <div className="mt-2 text-center text-2xs text-slate-500">Tap to close</div>
       </button>
     </div>
   );

@@ -49,7 +49,7 @@ export const TechPanel = ({ session, game, onClose }: { session: Session; game: 
                   <span className="font-semibold">{def.name}</span>
                   {def.vp ? <span className="ml-2 text-xs text-amber-300">+{def.vp} VP</span> : null}
                   <span className="block text-xs text-slate-300">{def.description}</span>
-                  {check && <span className="block text-[11px] text-amber-300">{check.reason}</span>}
+                  {check && <span className="block text-2xs text-amber-300">{check.reason}</span>}
                 </span>
                 <span className="ml-3 shrink-0 text-right text-xs text-slate-300">
                   {known ? '✓' : `⏱ ${mmss(researchLeft(state, game.me, t))}`}

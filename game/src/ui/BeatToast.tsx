@@ -13,7 +13,7 @@ export const BeatToast = ({ beat }: { beat: BeatReport | null }) => {
   }, [beat]);
   if (!beat || shown !== beat.time) return null;
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-28 flex justify-center">
+    <div className="pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top)+12rem)] flex justify-center">
       <div className="rounded-full bg-emerald-500/95 px-4 py-1.5 text-sm font-semibold text-slate-950 shadow-lg">
         Harvest <ResourceList value={beat.gained} sign />
       </div>

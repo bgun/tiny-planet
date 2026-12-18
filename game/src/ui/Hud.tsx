@@ -21,17 +21,16 @@ export const Hud = ({ session, game, onMenu }: { session: Session; game: GameApi
           <button onClick={onMenu} className="-ml-1 rounded-lg px-2 py-1 text-slate-400 active:bg-slate-800" aria-label="Menu">
             ☰
           </button>
-          <span className="font-semibold">
+          <span className="whitespace-nowrap font-semibold">
             {night ? '🌙' : '☀️'} Day {Math.min(dayOf(state.time), state.maxDays)}
             <span className="text-slate-400">/{state.maxDays}</span>
           </span>
-          <span className="ml-auto flex items-center gap-3">
+          <span className="ml-auto flex items-center gap-1 whitespace-nowrap">
             {state.players.map((p) => (
               <span key={p.id} className="flex items-center gap-1.5 rounded-full px-2 py-0.5">
                 <span className="h-2.5 w-2.5 rounded-full" style={{ background: p.color }} />
                 {game.nameOf(p.id)}
                 <span className="font-bold">{victoryPoints(state, p.id).total}</span>
-                <span className="text-xs text-slate-400">VP</span>
               </span>
             ))}
           </span>
@@ -40,13 +39,13 @@ export const Hud = ({ session, game, onMenu }: { session: Session; game: GameApi
           <div className="h-full bg-amber-300/80" style={{ width: `${dayFraction(state.time) * 100}%` }} />
         </div>
       </div>
-      <div className="pointer-events-auto mt-1.5 flex justify-between gap-1 rounded-2xl bg-slate-950/60 px-2 py-1.5 text-[13px] text-slate-100 backdrop-blur">
+      <div className="pointer-events-auto mt-1.5 flex justify-between gap-1 rounded-2xl bg-slate-950/60 px-2 py-1.5 text-hud text-slate-100 backdrop-blur">
         {RESOURCES.map((r) => (
           <span key={r} className="flex flex-col items-center leading-tight">
             <span>
               {ICON[r]} <span className="font-semibold">{Math.floor(me.resources[r])}</span>
             </span>
-            <span className="text-[11px] text-emerald-300">+{fmt(Math.round(inc[r] * 10) / 10)}/min</span>
+            <span className="text-2xs text-emerald-300">+{fmt(Math.round(inc[r] * 10) / 10)}</span>
           </span>
         ))}
         <span className="flex flex-col items-center leading-tight">
@@ -54,11 +53,11 @@ export const Hud = ({ session, game, onMenu }: { session: Session; game: GameApi
             👥 <span className="font-semibold">{free}</span>
             <span className="text-slate-400">/{totalPop(state, game.me)}</span>
           </span>
-          <span className="text-[11px] text-slate-400">free · food for {popCap(world, state, game.me)}</span>
+          <span className="text-2xs text-slate-400">🌾 for {popCap(world, state, game.me)}</span>
         </span>
         <span className="flex flex-col items-center leading-tight">
-          <span>⏱ {mmss(nextBeatIn(state.time))}</span>
-          <span className="text-[11px] text-slate-400">harvest</span>
+          <span>⏱{mmss(nextBeatIn(state.time))}</span>
+          <span className="text-2xs text-slate-400">harvest</span>
         </span>
       </div>
     </div>

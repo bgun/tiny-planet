@@ -197,11 +197,12 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
           <ResourceList value={ECONOMY.capitalBonus} sign />.
         </p>
         <p>
-          • 👥 Villagers live in settlements. Each settlement gains one every {TIME.beat} s, as long as your food income can feed
+          • 👥 Villagers live in settlements. Each settlement gains one every {ECONOMY.growthSeconds} s (up to {ECONOMY.maxGrowthBoost}× faster when you have plenty of spare food), as long as your food income can feed
           everyone (one 🌾 per minute each, villagers, workers and troops). If food falls short you lose one per harvest.
         </p>
         <p>
-          • A building takes one free villager from the nearest settlement by road; training a unit takes one from that settlement;
+          • A building takes one free villager from the nearest settlement by road, who walks there ({ECONOMY.villagerSpeed} tiles a
+          minute on roads) and builds it in {ECONOMY.buildSeconds} s, so nearby sites are quicker; training a unit takes one from that settlement;
           founding a settlement moves {ECONOMY.settlementPop} villagers there.
         </p>
         <p>
@@ -258,7 +259,7 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
                 <tr key={u} className="border-t border-white/5 align-top">
                   <td className="py-1.5 pr-2 text-sm">
                     {def.name}
-                    {needs.length > 0 && <div className="text-[11px] text-slate-400">needs {needs.join(' + ')}</div>}
+                    {needs.length > 0 && <div className="text-2xs text-slate-400">needs {needs.join(' + ')}</div>}
                   </td>
                   <td className="py-1.5">
                     {def.power} / {def.speed}

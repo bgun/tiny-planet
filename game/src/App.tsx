@@ -22,6 +22,11 @@ export default function App() {
 
   // The clock runs only while playing (the main menu doubles as the pause screen).
   useEffect(() => setPaused(menuOpen || !session), [menuOpen, session, setPaused]);
+  // Larger UI text while playing (see index.css).
+  const inGame = !!session && !menuOpen;
+  useEffect(() => {
+    document.documentElement.classList.toggle('in-game', inGame);
+  }, [inGame]);
 
   if (!session || menuOpen) {
     return (
@@ -57,7 +62,7 @@ export default function App() {
       <BeatToast beat={game.beat} />
 
       {game.toast && (
-        <div className="pointer-events-none absolute inset-x-0 top-28 flex justify-center">
+        <div className="pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top)+12rem)] flex justify-center">
           <div className="rounded-full bg-amber-500 px-4 py-2 text-sm font-semibold text-slate-950 shadow-lg">{game.toast}</div>
         </div>
       )}
@@ -68,7 +73,7 @@ export default function App() {
             game.selected === null ? 'pb-[max(env(safe-area-inset-bottom),0.75rem)]' : 'pb-2'
           }`}
         >
-          <div className="max-w-[55%] space-y-0.5 text-[11px] text-slate-300/90">
+          <div className="max-w-[55%] space-y-0.5 text-2xs text-slate-300/90">
             {game.selected === null &&
               recent.map((l, i) => (
                 <div key={`${l.time}-${i}-${l.text}`} className="truncate">
