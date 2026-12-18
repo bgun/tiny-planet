@@ -69,7 +69,7 @@ const puffGeometry = new THREE.PlaneGeometry(1, 1);
 const SPRITE_ALPHA = 0.6;
 
 /** Soft round blob: opaque-ish center feathering to nothing at the edge. */
-const puffTexture = (() => {
+export const puffTexture = (() => {
   const size = 128;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;

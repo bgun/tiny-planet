@@ -21,3 +21,37 @@ export const CLOUDS = {
   /** Redraws per second while idle, just for cloud drift (camera moves still render at full rate). */
   fps: 20,
 };
+
+export const WATER = {
+  color: '#3d8fd9',
+  /** 0 = see-through, 1 = solid. Lower shows more of the light shallows floor. */
+  opacity: 0.5,
+  /** How strongly ripples bend the light (0 = glassy). */
+  rippleStrength: 0.6,
+  /** Ripple wavelength scale (higher = smaller ripples). */
+  rippleScale: 9,
+  /** Ripple drift speed. */
+  rippleSpeed: 0.8,
+  /** Brightness of the moving light patterns on the sea floor (0 = none). */
+  caustics: 0.12,
+};
+
+export const GRASS = {
+  /** Fine speckle density on plains (blades per world unit, roughly). */
+  detail: 70,
+  /** Contrast of the fine speckle (0 = flat color). */
+  speckle: 0.22,
+  /** Contrast of the larger light/dark patches. */
+  patches: 0.14,
+  /** Strength of the slow wind sheen rolling across the grass (0 = still). */
+  wind: 0.06,
+};
+
+export const PUFFS = {
+  /** Seconds a puff of smoke lasts. */
+  duration: 1.4,
+  /** Smoke sprites per puff. */
+  sprites: 12,
+  color: '#e9e6e0',
+  opacity: 0.95,
+};

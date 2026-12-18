@@ -10,6 +10,7 @@ import { TerrainProps } from './TerrainProps';
 import { Clouds } from './Clouds';
 import { Structures } from './Structures';
 import { Units } from './Units';
+import { Puffs } from './Puffs';
 import { Highlights, type TileMark } from './Highlights';
 import { PLANET_RADIUS } from './geometry';
 
@@ -113,6 +114,7 @@ export const Scene = ({ world, state, selected, selectedUnits, me, marks, focus,
     <TerrainProps world={world} />
     <Structures world={world} state={state} />
     <Units world={world} state={state} selectedUnits={selectedUnits} me={me} />
+    <Puffs world={world} state={state} />
     <Highlights world={world} selected={selected} marks={marks} />
     <Clouds seed={world.seed} />
   </Canvas>

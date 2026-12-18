@@ -1,9 +1,9 @@
 import type { TerrainDef, TerrainId } from './types';
 
 export const TERRAIN: Record<TerrainId, TerrainDef> = {
-  ocean: { name: 'Ocean', color: '#2f6fb3', height: 0, transport: null, buildable: false },
+  ocean: { name: 'Ocean', color: '#1f5596', height: 0, transport: null, buildable: false },
   /** Any water next to land. Takes bridges (one tile at a time). */
-  shallows: { name: 'Shallows', color: '#4aa8e8', height: 0.022, transport: 'bridge', buildable: false },
+  shallows: { name: 'Shallows', color: '#7fe0f5', height: 0.006, transport: 'bridge', buildable: false },
   ice: { name: 'Ice', color: '#e6eef5', height: 0.045, transport: null, buildable: false },
   iceMountain: {
     name: 'Ice Mountain',
