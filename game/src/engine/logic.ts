@@ -22,6 +22,7 @@ import {
 import { hexDistances, type World } from './mapgen';
 import { duelWinChance } from './combat';
 import { findPath } from './movement';
+import { quickestRoutes, routeTo } from './route';
 import { villagersCanReach } from './population';
 import { ownerOf, type GameState, type IncomeSource, type PlayerId, type Structure, type Unit } from './state';
 
@@ -31,15 +32,15 @@ export const techDef = (id: TechId): TechDef => TECHS[id];
 
 /** null = allowed. `soft` = would be allowed with more resources/tech/pop (show disabled in UI). */
 export type Check = null | { reason: string; soft: boolean };
-const hard = (reason: string) => ({ reason, soft: false });
-const soft = (reason: string) => ({ reason, soft: true });
+export const hard = (reason: string) => ({ reason, soft: false });
+export const soft = (reason: string) => ({ reason, soft: true });
 
 // --- Resources -------------------------------------------------------------
 
 export const canAfford = (state: GameState, p: PlayerId, cost: Resources) =>
   RESOURCES.every((r) => state.players[p].resources[r] >= (cost[r] ?? 0));
 
-const affordCheck = (state: GameState, p: PlayerId, cost: Resources): Check =>
+export const affordCheck = (state: GameState, p: PlayerId, cost: Resources): Check =>
   canAfford(state, p, cost) ? null : soft('Not enough resources');
 
 export const hasTech = (state: GameState, p: PlayerId, tech?: string) =>
@@ -299,7 +300,7 @@ const isRoadLike = (state: GameState, tile: number) => {
 /** A step that starts or ends off road is slower (TIME.offRoadFactor). */
 export const isOffRoadStep = (state: GameState, from: number, to: number) => !isRoadLike(state, from) || !isRoadLike(state, to);
 
-/** How much slower than road speed a step is: ×2 into/out of a settlement or fort, ×1.5 over open land, else ×1. */
+/** How much slower than road speed a step is: ×2 into/out of a settlement, ×4.5 over open land, else ×1. */
 export const stepFactor = (state: GameState, from: number, to: number) => {
   if (isSettlement(state, from) || isSettlement(state, to)) return TIME.offRoadFactor;
   if (!isRoadLike(state, from) || !isRoadLike(state, to)) return TIME.openLandFactor;
@@ -336,25 +337,20 @@ export interface Reach {
   path: number[];
 }
 
-/** Every tile these units can travel to (or attack) along roads, with the path to get there. */
+/** Every tile these units can travel to (or attack), with the quickest path to get there. */
 export const reachableTiles = (world: World, state: GameState, units: Unit[]): Map<number, Reach> => {
   const out = new Map<number, Reach>();
   if (!units.length) return out;
   const p = units[0].owner;
   const start = units[0].tile;
-  const prev = new Map<number, number>([[start, -1]]);
-  const queue = [start];
-  for (let qi = 0; qi < queue.length; qi++) {
-    const t = queue[qi];
-    for (const nb of world.tiles[t].neighbors) {
-      if (prev.has(nb) || !isTraversable(world, state, nb)) continue;
-      prev.set(nb, t);
-      const path: number[] = [];
-      for (let x = nb; x !== start; x = prev.get(x)!) path.unshift(x);
-      const hostile = isHostileTile(state, p, nb);
-      out.set(nb, { kind: hostile ? 'attack' : 'move', path });
-      if (!hostile) queue.push(nb);
-    }
+  // Quickest routes (roads preferred); a hostile tile is a destination, never a way through.
+  const prev = quickestRoutes(world, state, start, {
+    enter: (nb) => isTraversable(world, state, nb),
+    expand: (t) => !isHostileTile(state, p, t),
+  });
+  for (const t of prev.keys()) {
+    if (t === start) continue;
+    out.set(t, { kind: isHostileTile(state, p, t) ? 'attack' : 'move', path: routeTo(prev, t)! });
   }
   return out;
 };

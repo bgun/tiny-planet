@@ -3,35 +3,31 @@ import { TIME } from '../rules';
 import { arrive, fight } from './combat';
 import { log, say } from './actions';
 import { enemyWall, isTraversable, stepFactor, unitDef } from './logic';
+import { quickestRoutes, routeTo } from './route';
 import { WALLS } from '../rules';
 import { isDark } from './sun';
 import type { World } from './mapgen';
 import type { GameState, PlayerId, Unit } from './state';
 
 /**
- * Shortest path along traversable tiles from `from` to `to` (excluding `from`, ending at `to`); null if none.
+ * Quickest path along traversable tiles from `from` to `to` (excluding `from`, ending at `to`); null if none. Roads
+ * are quicker than open land, so a longer road can win over a shorter way across country.
  * For player `owner`, other players' walls are only ever the destination (to break in), never a way through.
  */
 export const findPath = (world: World, state: GameState, from: number, to: number, owner?: PlayerId): number[] | null => {
   if (from === to) return [];
-  const prev = new Map<number, number>([[from, -1]]);
-  const queue = [from];
-  for (let i = 0; i < queue.length; i++) {
-    const t = queue[i];
-    for (const nb of world.tiles[t].neighbors) {
-      if (prev.has(nb) || !isTraversable(world, state, nb)) continue;
-      if (owner !== undefined && nb !== to && enemyWall(state, owner, nb)) continue;
-      prev.set(nb, t);
-      if (nb === to) {
-        const path: number[] = [];
-        for (let x = to; x !== from; x = prev.get(x)!) path.unshift(x);
-        return path;
-      }
-      queue.push(nb);
-    }
-  }
-  return null;
+  const prev = quickestRoutes(world, state, from, {
+    enter: (nb) => isTraversable(world, state, nb) && (owner === undefined || nb === to || !enemyWall(state, owner, nb)),
+    goal: to,
+  });
+  return routeTo(prev, to);
 };
+
+/**
+ * Is this unit between steps? Leftover time from its last step carries into the next one (under a tick's worth), so a
+ * unit that has only that much progress hasn't really set off yet: a new order or a hunt can still turn it.
+ */
+export const betweenSteps = (u: Unit) => u.progress * u.stepTime < TIME.tick - 1e-9;
 
 /** Seconds one step takes at `speed` tiles per minute. */
 export const stepSeconds = (state: GameState, from: number, to: number, speed: number) => (60 / speed) * stepFactor(state, from, to);
@@ -48,7 +44,7 @@ export const orderMove = (world: World, state: GameState, units: Unit[], to: num
   // Work out every route first, so a stack either all goes or doesn't move at all.
   const routes = units.map((u) => {
     // A unit already mid-step finishes that step, then follows the new route from there.
-    const midStep = u.path.length > 0 && u.progress > 0;
+    const midStep = u.path.length > 0 && !betweenSteps(u);
     const from = midStep ? u.path[0] : u.tile;
     const rest = findPath(world, state, from, to, u.owner);
     return { u, midStep, path: rest && (midStep ? [from, ...rest] : rest) };
@@ -114,9 +110,11 @@ export const advanceUnits = (world: World, state: GameState) => {
     arrive(world, state, units, tile);
     for (const u of state.units) {
       if (!ids.includes(u.id) || u.tile !== tile) continue;
+      // Time left over from this tick carries into the next step, so short road steps don't round up to whole ticks.
+      const spare = Math.max(0, u.progress - 1) * u.stepTime;
       u.path.shift();
-      u.progress = 0;
       u.stepTime = u.path.length ? stepSeconds(state, tile, u.path[0], u.speed) : 0;
+      u.progress = u.path.length ? spare / u.stepTime : 0;
     }
   }
 };
@@ -145,11 +143,11 @@ export const advanceHunts = (world: World, state: GameState) => {
       for (const u of units) {
         delete u.hunting;
         // Finish the step underway, then stop.
-        u.path = u.progress > 0 ? u.path.slice(0, 1) : [];
+        u.path = betweenSteps(u) ? [] : u.path.slice(0, 1);
       }
       continue;
     }
     // Between steps: head for wherever the wolf is now.
-    if (units.every((u) => u.progress === 0) && units[0].path.at(-1) !== wolf.tile) orderMove(world, state, units, wolf.tile);
+    if (units.every(betweenSteps) && units[0].path.at(-1) !== wolf.tile) orderMove(world, state, units, wolf.tile);
   }
 };

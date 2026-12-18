@@ -37,10 +37,13 @@ export const advanceWorkers = (world: World, state: GameState) => {
     }
     w.progress += TIME.tick / w.stepTime;
     if (w.progress < 1 - 1e-6) continue;
+    const spare = Math.max(0, w.progress - 1) * w.stepTime;
     w.tile = w.path.shift()!;
     w.progress = 0;
     if (w.path.length) {
       w.stepTime = stepSeconds(state, w.tile, w.path[0], ECONOMY.villagerSpeed);
+      // Leftover time carries into the next step (short road steps don't round up to whole ticks).
+      w.progress = spare / w.stepTime;
       continue;
     }
     waitingSite(state, w.owner, w.site)!.site!.arrived = true;

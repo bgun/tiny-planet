@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { UNITS, WOLVES } from '../rules';
 import { duelWinChance } from './combat';
 import { checkTrain, income } from './logic';
 import { totalPop } from './population';
@@ -44,8 +45,10 @@ describe('captures and burning', () => {
     const pop = totalPop(s, 0);
     const w = put(s, 1, 'warrior', path[2]);
     const m = act(world, s, 1, { type: 'move', unitIds: [w], to: path[3] });
-    expect(building(runFor(world, m, 19.9), path[3]).burned).toBeFalsy();
-    const burned = runFor(world, m, 20.05);
+    // One road step to get there, then WOLVES.burnTime seconds on it.
+    const burnAt = 60 / UNITS.warrior.speed + WOLVES.burnTime;
+    expect(building(runFor(world, m, burnAt - 0.2), path[3]).burned).toBeFalsy();
+    const burned = runFor(world, m, burnAt + 0.2);
     expect(building(burned, path[3]).burned).toBe(true);
     // The farm's worker is gone (villagers may have grown meanwhile, so count them out).
     const villagers = (x: GameState) => town(x, path[0]).villagers;
@@ -56,7 +59,7 @@ describe('captures and burning', () => {
     const { world, s, path } = roadOut();
     s.structures[path[3]] = { kind: 'building', owner: 0, building: 'farm' };
     const w = put(s, 1, 'warrior', path[2]);
-    let m = runFor(world, act(world, s, 1, { type: 'move', unitIds: [w], to: path[3] }), 15);
+    let m = runFor(world, act(world, s, 1, { type: 'move', unitIds: [w], to: path[3] }), 60 / UNITS.warrior.speed + WOLVES.burnTime / 2);
     m = runFor(world, act(world, m, 1, { type: 'move', unitIds: [w], to: path[4] }), 20);
     expect(building(m, path[3]).burned).toBeFalsy();
     expect(building(m, path[3]).burning).toBeUndefined();
