@@ -25,13 +25,20 @@ export const MODEL_NAMES = [
   'library',
   'barracks',
   'monument',
+  'wolf',
 ] as const;
+
+/** Suffix on a group name for the blackened, burned-down version of a model (e.g. "farm:burned"). */
+export const BURNED = ':burned';
+const BURNED_COLOR = new THREE.Color('#2b2623');
 
 // Start downloading everything up front so the scene doesn't pop in model by model.
 for (const name of MODEL_NAMES) useGLTF.preload(modelUrl(name));
 
 /** Faces using the Blender material named this are recolored per instance (player color). */
 const TEAM_MATERIAL = 'team';
+/** Faces using this material glow: drawn unlit at full brightness (wolf eyes). */
+const GLOW_MATERIAL = 'eyes';
 
 export interface Placement {
   matrix: THREE.Matrix4;
@@ -67,14 +74,16 @@ const PartInstances = ({ part, placements }: { part: Part; placements: Placement
       args={[part.geometry, part.material, placements.length]}
       raycast={() => null}
       frustumCulled={false}
+      castShadow
+      receiveShadow
     />
   );
 };
 
 const WHITE = new THREE.Color('#ffffff');
 
-/** Every copy of model `name`, one per placement. Must be inside <Suspense>. */
-export const ModelInstances = ({ name, placements }: { name: string; placements: Placement[] }) => {
+/** Every copy of model `name`, one per placement (blackened if `burned`). Must be inside <Suspense>. */
+export const ModelInstances = ({ name, placements, burned = false }: { name: string; placements: Placement[]; burned?: boolean }) => {
   const gltf = useGLTF(modelUrl(name));
   const parts = useMemo(() => {
     const out: Part[] = [];
@@ -83,15 +92,21 @@ export const ModelInstances = ({ name, placements }: { name: string; placements:
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
       const source = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
+      const geometry = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+      if (source.name === GLOW_MATERIAL) {
+        out.push({ geometry, material: new THREE.MeshBasicMaterial({ color: source.color, toneMapped: false }), team: false });
+        return;
+      }
       const material = source.clone();
-      const team = source.name === TEAM_MATERIAL;
+      const team = source.name === TEAM_MATERIAL && !burned;
       // Instance colors multiply the material color, so team parts start white and take the player color.
       if (team) material.color.set('#ffffff');
+      if (burned) material.color.lerp(BURNED_COLOR, 0.85);
       material.roughness = 0.9;
-      out.push({ geometry: mesh.geometry.clone().applyMatrix4(mesh.matrixWorld), material, team });
+      out.push({ geometry, material, team });
     });
     return out;
-  }, [gltf]);
+  }, [gltf, burned]);
   if (!placements.length) return null;
   return (
     <>
@@ -106,7 +121,7 @@ export const ModelInstances = ({ name, placements }: { name: string; placements:
 export const ModelGroups = ({ groups }: { groups: Map<string, Placement[]> }) => (
   <>
     {[...groups].map(([name, placements]) => (
-      <ModelInstances key={name} name={name} placements={placements} />
+      <ModelInstances key={name} name={name.replace(BURNED, '')} burned={name.endsWith(BURNED)} placements={placements} />
     ))}
   </>
 );

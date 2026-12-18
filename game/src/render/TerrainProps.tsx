@@ -89,7 +89,7 @@ const Instanced = ({ geometry, items, roughness = 0.9 }: { geometry: THREE.Buffe
   }, [items, invalidate]);
   if (!items.length) return null;
   return (
-    <instancedMesh ref={ref} args={[geometry, undefined, items.length]} raycast={() => null}>
+    <instancedMesh ref={ref} args={[geometry, undefined, items.length]} raycast={() => null} castShadow receiveShadow>
       <meshStandardMaterial flatShading roughness={roughness} />
     </instancedMesh>
   );

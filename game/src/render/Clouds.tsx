@@ -1,7 +1,9 @@
 // Drifting soft-sprite clouds with soft shadows on the surface. Purely visual; tune in rules/visuals.ts.
-import { useEffect, useMemo, useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { useFrame, useThree } from '@react-three/fiber';
+import { useFrame } from '@react-three/fiber';
+import { sunDirection } from '../engine/sun';
+import { renderTime } from './clock';
 import { makeRng } from '../engine/rng';
 import { CLOUDS } from '../rules';
 import { PLANET_RADIUS } from './geometry';
@@ -104,21 +106,30 @@ const shadowTexture = (() => {
   return tex;
 })();
 
-export const Clouds = ({ seed }: { seed: number }) => {
+/** Cloud color in full sun and at night (they're unlit sprites, so we shade them by hand). */
+const DAY = new THREE.Color('#f4f7fb');
+const NIGHT = new THREE.Color('#1c2230');
+
+export const Clouds = ({ seed, time, phase }: { seed: number; time: number; phase: number }) => {
+  const latest = useRef({ time, phase });
+  latest.current = { time, phase };
   const clusters = useMemo(() => makeClusters(seed), [seed]);
   const puffRef = useRef<THREE.InstancedMesh>(null);
   const shadowRef = useRef<THREE.InstancedMesh>(null);
-  const invalidate = useThree((s) => s.invalidate);
   const puffCount = clusters.length * PUFFS_PER_CLUSTER;
 
-  // The canvas renders on demand; tick slowly so clouds keep drifting while nothing else moves.
-  useEffect(() => {
-    const id = window.setInterval(() => invalidate(), 1000 / CLOUDS.fps);
-    return () => window.clearInterval(id);
-  }, [invalidate]);
 
   const scratch = useMemo(
-    () => ({ q: new THREE.Quaternion(), drift: new THREE.Quaternion(), m: new THREE.Matrix4(), pos: new THREE.Vector3(), one: new THREE.Vector3(1, 1, 1), shifted: new THREE.Quaternion() }),
+    () => ({
+      q: new THREE.Quaternion(),
+      drift: new THREE.Quaternion(),
+      m: new THREE.Matrix4(),
+      pos: new THREE.Vector3(),
+      one: new THREE.Vector3(1, 1, 1),
+      shifted: new THREE.Quaternion(),
+      sun: new THREE.Vector3(),
+      color: new THREE.Color(),
+    }),
     [],
   );
 
@@ -134,7 +145,8 @@ export const Clouds = ({ seed }: { seed: number }) => {
     puffs.visible = shadows.visible = fade > 0.01;
     const t = clock.elapsedTime;
     const r = PLANET_RADIUS * CLOUDS.altitude;
-    const { q, drift, m, pos, one, shifted } = scratch;
+    const { q, drift, m, pos, one, shifted, sun, color } = scratch;
+    sun.fromArray(sunDirection(renderTime(latest.current.time), latest.current.phase));
     clusters.forEach((c, ci) => {
       drift.setFromAxisAngle(c.axis, c.speed * t);
       q.copy(drift).multiply(c.start); // cluster frame: +Y points away from the planet
@@ -142,11 +154,15 @@ export const Clouds = ({ seed }: { seed: number }) => {
         pos.set(p.offset.x, p.offset.y + r, p.offset.z).applyQuaternion(q);
         m.compose(pos, camera.quaternion, p.scale); // billboard: always face the camera
         puffs.setMatrixAt(ci * PUFFS_PER_CLUSTER + pi, m);
+        // Lit side white, night side dark, with a soft dusk in between.
+        const light = THREE.MathUtils.smoothstep(pos.dot(sun) / r, -0.25, 0.3);
+        puffs.setColorAt(ci * PUFFS_PER_CLUSTER + pi, color.copy(NIGHT).lerp(DAY, light));
       });
       m.compose(pos.set(0, 0, 0), shifted.copy(SHADOW_SHIFT).multiply(q), one);
       shadows.setMatrixAt(ci, m);
     });
     puffs.instanceMatrix.needsUpdate = true;
+    if (puffs.instanceColor) puffs.instanceColor.needsUpdate = true;
     shadows.instanceMatrix.needsUpdate = true;
   });
 
@@ -164,7 +180,7 @@ export const Clouds = ({ seed }: { seed: number }) => {
       </instancedMesh>
       <instancedMesh ref={puffRef} args={[puffGeometry, undefined, puffCount]} raycast={() => null} renderOrder={3} frustumCulled={false}>
         {/* No depth writes: overlapping sprites blend into one soft cloud. */}
-        <meshBasicMaterial color="#f4f7fb" map={puffTexture} transparent opacity={1 - CLOUDS.transparency} depthWrite={false} />
+        <meshBasicMaterial color="#ffffff" map={puffTexture} transparent opacity={1 - CLOUDS.transparency} depthWrite={false} />
       </instancedMesh>
     </group>
   );

@@ -27,3 +27,6 @@ Low-poly models for the game, editable in Blender (5.1+).
 ```
 /Applications/Blender.app/Contents/MacOS/Blender --background --python models/build_models.py
 ```
+
+`build_creatures.py` makes `creatures.blend` (the wolf) separately, so re-running it never touches the other files. The
+wolf's `eyes` material is drawn unlit and bright in the game.

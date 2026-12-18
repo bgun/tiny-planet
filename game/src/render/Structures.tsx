@@ -4,8 +4,9 @@ import { useThree } from '@react-three/fiber';
 import type { World } from '../engine/mapgen';
 import type { GameState, Structure } from '../engine/state';
 import { FORTIFICATIONS, TERRAIN } from '../rules';
+import { buildingDef } from '../engine/logic';
 import { PLANET_RADIUS, tileHash, tileQuaternion, tileRadius, tileSize, tileTop } from './geometry';
-import { addPlacement, ModelGroups, type Placement } from './Models';
+import { addPlacement, BURNED, ModelGroups, type Placement } from './Models';
 
 const ROAD_LIFT = 0.012;
 /** Bridge decks sit a little above land height, so they read as raised spans over the water. */
@@ -101,7 +102,7 @@ const RoadNetwork = ({ world, state }: { world: World; state: GameState }) => {
 
   if (!segments.length) return null;
   return (
-    <instancedMesh key={segments.length} ref={ref} args={[roadBox, undefined, segments.length]} raycast={() => null}>
+    <instancedMesh key={segments.length} ref={ref} args={[roadBox, undefined, segments.length]} raycast={() => null} castShadow receiveShadow>
       <meshStandardMaterial roughness={0.95} />
     </instancedMesh>
   );
@@ -178,7 +179,9 @@ const StructureModels = ({ world, state }: { world: World; state: GameState }) =
         const matrix = mountain
           ? placeOnTile(world, tile, MOUNTAIN_BUILDING_SCALE, new THREE.Vector3(-0.45, 0, 0.45))
           : placeOnTile(world, tile, BUILDING_SCALE);
-        addPlacement(out, st.building, { matrix, team });
+        const model = buildingDef(st.building).model ?? st.building;
+        // Burned buildings use a blackened copy of the model.
+        addPlacement(out, st.burned ? `${model}${BURNED}` : model, { matrix, team });
       }
     }
     const walls = wallPlacements(world, state);
