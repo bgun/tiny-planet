@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, ImageBackground, Pressable, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import Constants from 'expo-constants';
 import { WebView } from 'react-native-webview';
@@ -25,20 +25,23 @@ export default function App() {
   const url = resolveGameUrl();
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
-  // Splash overlay: covers the WebView until the game says it's ready; mirrors the page's loading bar.
+  // Native loading cover: the first frame of the page's planet video, with the same title and loading bar, until the
+  // page's own splash has that video playing (or the game is ready), then it fades to reveal it.
   const [progress, setProgress] = useState(0);
   const [ready, setReady] = useState(false);
   const [splashGone, setSplashGone] = useState(false);
+  const [handedOff, setHandedOff] = useState(false);
   const fade = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready && !handedOff) return;
     Animated.timing(fade, { toValue: 0, duration: 350, useNativeDriver: true }).start(() => setSplashGone(true));
-  }, [ready, fade]);
+  }, [ready, handedOff, fade]);
 
   const onMessage = (data: string) => {
     try {
       const msg = JSON.parse(data) as { type: string; value?: number };
+      if (msg.type === 'splash') setHandedOff(true);
       if (msg.type === 'progress' && typeof msg.value === 'number') setProgress((p) => Math.max(p, msg.value!));
       if (msg.type === 'ready') {
         setProgress(1);
@@ -54,6 +57,7 @@ export default function App() {
     setProgress(0);
     setReady(false);
     setSplashGone(false);
+    setHandedOff(false);
     fade.setValue(1);
     setReloadKey((k) => k + 1);
   };
@@ -71,6 +75,7 @@ export default function App() {
           scrollEnabled={false}
           overScrollMode="never"
           allowsInlineMediaPlayback
+          mediaPlaybackRequiresUserAction={false}
           webviewDebuggingEnabled
           onError={(e) => setError(e.nativeEvent.description)}
           onHttpError={(e) => setError(`HTTP ${e.nativeEvent.statusCode}`)}
@@ -89,13 +94,16 @@ export default function App() {
         </View>
       )}
       {url && !error && !splashGone && (
-        <Animated.View style={[styles.splash, { opacity: fade }]} pointerEvents={ready ? 'none' : 'auto'}>
-          <Image source={require('./assets/splash-icon.png')} style={styles.logo} />
-          <Text style={styles.splashTitle}>tiny planet</Text>
-          <View style={styles.bar}>
-            <View style={[styles.barFill, { width: `${Math.round(progress * 100)}%` }]} />
-          </View>
-          <Text style={styles.splashLabel}>Loading…</Text>
+        <Animated.View style={[styles.splash, { opacity: fade }]} pointerEvents={ready || handedOff ? 'none' : 'auto'}>
+          <ImageBackground source={require('./assets/planet-reel.jpg')} resizeMode="cover" style={styles.splashImage}>
+            <View style={styles.splashDim}>
+              <Text style={styles.splashTitle}>tiny planet</Text>
+              <View style={styles.bar}>
+                <View style={[styles.barFill, { width: `${Math.round(progress * 100)}%` }]} />
+              </View>
+              <Text style={styles.splashLabel}>Loading…</Text>
+            </View>
+          </ImageBackground>
         </Animated.View>
       )}
     </View>
@@ -104,12 +112,22 @@ export default function App() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#05070d' },
-  splash: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', gap: 18, backgroundColor: '#05070d' },
-  logo: { width: 168, height: 168 },
-  splashTitle: { color: '#f1f5f9', fontSize: 48, fontWeight: '700', letterSpacing: -2.2 },
+  splash: { ...StyleSheet.absoluteFill, backgroundColor: '#05070d' },
+  splashImage: { flex: 1 },
+  // Matches the page's splash (index.html): the video dimmed a little, the title and bar centered over it.
+  splashDim: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 18, backgroundColor: 'rgba(5, 7, 13, 0.45)' },
+  splashTitle: {
+    color: '#f1f5f9',
+    fontSize: 48,
+    fontWeight: '700',
+    letterSpacing: -2.2,
+    textShadowColor: 'rgba(0, 0, 0, 0.6)',
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 16,
+  },
   bar: { width: 200, height: 6, borderRadius: 999, backgroundColor: '#1e293b', overflow: 'hidden' },
   barFill: { height: '100%', borderRadius: 999, backgroundColor: '#10b981' },
-  splashLabel: { color: '#64748b', fontSize: 12 },
+  splashLabel: { color: '#94a3b8', fontSize: 12 },
   webview: { flex: 1, backgroundColor: '#05070d' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12 },
   title: { color: '#fff', fontSize: 20, fontWeight: '600' },

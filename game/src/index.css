@@ -24,6 +24,12 @@ body,
   -webkit-tap-highlight-color: transparent;
 }
 
+/* The app sits over the menu's planet video (index.html); the game canvas paints its own background. */
+#root {
+  background: transparent;
+  z-index: 1;
+}
+
 input {
   -webkit-user-select: text;
   user-select: text;
