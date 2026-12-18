@@ -56,7 +56,8 @@ export const TorchShadows = ({ world, state }: { world: World; state: GameState 
     const byTile = new Map<number, Caster[]>();
     const cleared = new Set(clearedKey ? clearedKey.split(',').map(Number) : []);
     const add = (tile: number, c: Caster) => byTile.set(tile, [...(byTile.get(tile) ?? []), c]);
-    const { trees } = buildInstances(world, cleared);
+    // One trunk per tree, sharing its matrix.
+    const { trunks: trees } = buildInstances(world, cleared);
     const pos = new THREE.Vector3();
     const scale = new THREE.Vector3();
     const q = new THREE.Quaternion();
@@ -71,7 +72,7 @@ export const TorchShadows = ({ world, state }: { world: World; state: GameState 
         const d = c[0] * dir.x + c[1] * dir.y + c[2] * dir.z;
         if (d > bestDot) [best, bestDot] = [id, d];
       }
-      add(best, { pos: pos.clone(), height: scale.y * 0.75, width: scale.x * 0.5 });
+      add(best, { pos: pos.clone(), height: scale.y * 0.9, width: scale.x * 0.6 });
     }
     for (const t of cleared) {
       const tile = world.tiles[t];

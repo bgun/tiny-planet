@@ -5,6 +5,7 @@ import type { World } from '../engine/mapgen';
 import { isFelled } from '../engine/logic';
 import type { GameState } from '../engine/state';
 import { TERRAIN } from '../rules';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { withTorchlight } from './torchlight';
 import { tileHash, tileQuaternion, tileSize, tileTop } from './geometry';
 
@@ -37,11 +38,13 @@ const place = (tile: World['tiles'][number], dx: number, dz: number, scale: THRE
  * is used up, left as stumps (around any building on them).
  */
 export const buildInstances = (world: World, cleared: ReadonlySet<number> = new Set(), felled: ReadonlySet<number> = new Set()) => {
-  const trees: Instance[] = [];
+  const trunks: Instance[] = [];
+  const pines: Instance[] = [];
+  const broadleaves: Instance[] = [];
   const stumps: Instance[] = [];
-  const peaks: Instance[] = [];
-  const caps: Instance[] = [];
-  const bigCaps: Instance[] = [];
+  const peaks: Instance[][] = MOUNTAINS.map(() => []);
+  const caps: Instance[][] = MOUNTAINS.map(() => []);
+  const bigCaps: Instance[][] = MOUNTAINS.map(() => []);
   for (const tile of world.tiles) {
     const props = TERRAIN[tile.terrain].props;
     const size = tileSize(tile);
@@ -61,10 +64,19 @@ export const buildInstances = (world: World, cleared: ReadonlySet<number> = new 
       for (let i = 0; i < count; i++) {
         const [dx, dz] = TREE_SPOTS[i];
         const s = size * (0.75 + tileHash(tile.id, i + 2) * 0.5);
-        trees.push({
-          matrix: place(tile, dx, dz, new THREE.Vector3(s, s, s)),
-          color: new THREE.Color().setHSL(0.27 + tileHash(tile.id, i) * 0.06, 0.45, 0.24 + tileHash(tile.id, i + 9) * 0.08),
+        const yaw = tileHash(tile.id, i + 50) * Math.PI * 2;
+        const matrix = place(tile, dx, dz, new THREE.Vector3(s, s, s), yaw);
+        // Mostly pines; about a third are rounder broadleaf trees, a touch yellower.
+        const broad = tileHash(tile.id, i + 60) < 0.35;
+        (broad ? broadleaves : pines).push({
+          matrix,
+          color: new THREE.Color().setHSL(
+            (broad ? 0.24 : 0.29) + tileHash(tile.id, i) * 0.06,
+            broad ? 0.5 : 0.45,
+            0.24 + tileHash(tile.id, i + 9) * 0.08,
+          ),
         });
+        trunks.push({ matrix, color: new THREE.Color().setHSL(0.07, 0.4, 0.2 + tileHash(tile.id, i + 70) * 0.06) });
       }
     } else if (props === 'peaks') {
       // A mountain ringed entirely by mountains is a big snowy massif.
@@ -73,28 +85,89 @@ export const buildInstances = (world: World, cleared: ReadonlySet<number> = new 
       const mainH = size * (1.1 + tileHash(tile.id, 3) * 0.5) * grow;
       const peakList: [number, number, number, number][] = [[0, 0, size * 0.78 * grow, mainH]];
       if (!massif && tileHash(tile.id, 4) > 0.4) peakList.push([0.42, -0.3, size * 0.45, mainH * 0.6]);
-      for (const [dx, dz, r, h] of peakList) {
-        const yaw = tileHash(tile.id, 5) * Math.PI;
+      peakList.forEach(([dx, dz, r, h], j) => {
+        // One of a few mountain shapes, turned at random.
+        const yaw = tileHash(tile.id, 5 + j * 7) * Math.PI * 2;
+        const shape = Math.floor(tileHash(tile.id, 6 + j * 7) * MOUNTAINS.length);
         const matrix = place(tile, dx, dz, new THREE.Vector3(r, h, r), yaw);
-        peaks.push({ matrix, color: new THREE.Color(TERRAIN[tile.terrain].propColor ?? '#857b6e') });
-        (massif ? bigCaps : caps).push({ matrix, color: new THREE.Color('#f4f4f5') });
-      }
+        peaks[shape].push({ matrix, color: new THREE.Color(TERRAIN[tile.terrain].propColor ?? '#857b6e') });
+        (massif ? bigCaps : caps)[shape].push({ matrix, color: new THREE.Color('#f4f4f5') });
+      });
     }
   }
-  return { trees, stumps, peaks, caps, bigCaps };
+  return { trunks, pines, broadleaves, stumps, peaks, caps, bigCaps };
 };
 
 // Unit-sized geometries with their base at y = 0; instances scale them.
 const stumpGeometry = new THREE.CylinderGeometry(0.8, 1, 1, 6).translate(0, 0.5, 0);
-const treeGeometry = new THREE.ConeGeometry(0.33, 0.75, 6).translate(0, 0.375, 0);
-const peakGeometry = new THREE.ConeGeometry(1, 1, 5).translate(0, 0.5, 0);
-/** The top 35% of the peak cone, same apex, slightly fatter to avoid z-fighting. */
-const capGeometry = new THREE.ConeGeometry(0.37, 0.35, 5).translate(0, 0.825, 0);
-/** Massif caps cover the top half of the cone (vs 35% normally). */
-const bigCapGeometry = new THREE.ConeGeometry(0.52, 0.5, 5).translate(0, 0.75, 0);
+const merge = (parts: THREE.BufferGeometry[]) => mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)))!;
+/** A short trunk under every tree: a 4-sided open tube (8 triangles), mostly hidden by the crown. */
+const trunkGeometry = new THREE.CylinderGeometry(0.045, 0.07, 0.26, 4, 1, true).translate(0, 0.13, 0);
+/** A pine: three stacked tiers, each narrower than the one below. */
+const pineGeometry = merge([
+  new THREE.ConeGeometry(0.34, 0.42, 7).translate(0, 0.38, 0),
+  new THREE.ConeGeometry(0.26, 0.36, 7).translate(0, 0.58, 0).rotateY(0.4),
+  new THREE.ConeGeometry(0.17, 0.3, 7).translate(0, 0.78, 0).rotateY(0.8),
+]);
+/** A broadleaf: a lumpy crown of two faceted blobs. */
+const broadleafGeometry = merge([
+  new THREE.IcosahedronGeometry(0.27, 0).scale(1, 0.9, 1).translate(0, 0.48, 0),
+  new THREE.IcosahedronGeometry(0.19, 0).translate(0.1, 0.66, -0.05),
+]);
+
+/**
+ * A mountain shape: a cone 1 across and 1 tall with `sides` faces, its foot pushed in and out and its summit off
+ * center. Caps are the same shape shrunk toward the summit, so they sit exactly on its upper part.
+ */
+const mountainShape = (sides: number, seed: number, lean: [number, number]) => {
+  const rand = (i: number) => {
+    const x = Math.sin(seed * 127.1 + i * 311.7) * 43758.5453;
+    return x - Math.floor(x);
+  };
+  const g = new THREE.ConeGeometry(1, 1, sides, 1).translate(0, 0.5, 0);
+  const pos = g.attributes.position;
+  const apex = new THREE.Vector3(lean[0], 1, lean[1]);
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    if (y > 0.99) {
+      pos.setXYZ(i, apex.x, apex.y, apex.z);
+    } else if (y < 0.01) {
+      const a = Math.atan2(pos.getZ(i), pos.getX(i));
+      const k = Math.round(((a + Math.PI * 2) % (Math.PI * 2)) / ((Math.PI * 2) / sides)) % sides;
+      const r = 0.82 + rand(k) * 0.32;
+      pos.setXYZ(i, pos.getX(i) * r, 0, pos.getZ(i) * r);
+    }
+  }
+  g.computeVertexNormals();
+  /** The top `part` of the mountain, a little fatter so it doesn't flicker against it. */
+  const cap = (part: number) =>
+    g
+      .clone()
+      .translate(-apex.x, -apex.y, -apex.z)
+      .scale(part * 1.06, part, part * 1.06)
+      .translate(apex.x, apex.y + 0.002, apex.z);
+  return { peak: g, cap: cap(0.35), bigCap: cap(0.5) };
+};
+const MOUNTAINS = [
+  mountainShape(5, 1, [0, 0]),
+  mountainShape(4, 2, [0.12, -0.08]),
+  mountainShape(6, 3, [-0.15, 0.1]),
+  mountainShape(7, 4, [0.08, 0.16]),
+];
 const MASSIF_SCALE = 2;
 
-const Instanced = ({ geometry, items, roughness = 0.9 }: { geometry: THREE.BufferGeometry; items: Instance[]; roughness?: number }) => {
+const Instanced = ({
+  geometry,
+  items,
+  roughness = 0.9,
+  shadow = true,
+}: {
+  geometry: THREE.BufferGeometry;
+  items: Instance[];
+  roughness?: number;
+  /** Casts a shadow (small, hidden pieces skip it: the shadow pass draws every caster again). */
+  shadow?: boolean;
+}) => {
   const ref = useRef<THREE.InstancedMesh>(null);
   const invalidate = useThree((s) => s.invalidate);
   useLayoutEffect(() => {
@@ -119,7 +192,7 @@ const Instanced = ({ geometry, items, roughness = 0.9 }: { geometry: THREE.Buffe
       ref={ref}
       args={[geometry, material, items.length]}
       raycast={() => null}
-      castShadow
+      castShadow={shadow}
       receiveShadow
     />
   );
@@ -138,7 +211,7 @@ export const TerrainProps = ({ world, state }: { world: World; state: GameState 
   const felledKey = Object.keys(state.woodCut)
     .filter((t) => isFelled(world, state, Number(t)))
     .join(',');
-  const { trees, stumps, peaks, caps, bigCaps } = useMemo(
+  const { trunks, pines, broadleaves, stumps, peaks, caps, bigCaps } = useMemo(
     () =>
       buildInstances(
         world,
@@ -149,11 +222,17 @@ export const TerrainProps = ({ world, state }: { world: World; state: GameState 
   );
   return (
     <group>
-      <Instanced key={`t${trees.length}`} geometry={treeGeometry} items={trees} />
+      <Instanced key={`t${trunks.length}`} geometry={trunkGeometry} items={trunks} shadow={false} />
+      <Instanced key={`n${pines.length}`} geometry={pineGeometry} items={pines} />
+      <Instanced key={`l${broadleaves.length}`} geometry={broadleafGeometry} items={broadleaves} />
       <Instanced key={`s${stumps.length}`} geometry={stumpGeometry} items={stumps} />
-      <Instanced key={`p${peaks.length}`} geometry={peakGeometry} items={peaks} />
-      <Instanced key={`c${caps.length}`} geometry={capGeometry} items={caps} roughness={0.6} />
-      <Instanced key={`b${bigCaps.length}`} geometry={bigCapGeometry} items={bigCaps} roughness={0.6} />
+      {MOUNTAINS.map((m, i) => (
+        <group key={i}>
+          <Instanced key={`p${peaks[i].length}`} geometry={m.peak} items={peaks[i]} />
+          <Instanced key={`c${caps[i].length}`} geometry={m.cap} items={caps[i]} roughness={0.6} />
+          <Instanced key={`b${bigCaps[i].length}`} geometry={m.bigCap} items={bigCaps[i]} roughness={0.6} />
+        </group>
+      ))}
     </group>
   );
 };

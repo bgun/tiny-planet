@@ -26,6 +26,9 @@ const glowTexture = (() => {
   return new THREE.CanvasTexture(canvas);
 })();
 
+/** How often the shadow map is redrawn. */
+const SHADOW_EVERY_MS = 100;
+
 export const Sun = ({ time, phase }: { time: number; phase: number }) => {
   const light = useRef<THREE.DirectionalLight>(null);
   const disc = useRef<THREE.Group>(null);
@@ -34,7 +37,16 @@ export const Sun = ({ time, phase }: { time: number; phase: number }) => {
   const target = useMemo(() => new THREE.Object3D(), []);
   const dir = useMemo(() => new THREE.Vector3(), []);
 
-  useFrame(() => {
+  const lastShadow = useRef(-Infinity);
+  useFrame(({ gl }) => {
+    // The sun creeps (2° a second), so the shadow map is redrawn about 10 times a second rather than every frame:
+    // it's a second full draw of the scene from the sun's side. Units' shadows trail by at most a tenth of a second.
+    gl.shadowMap.autoUpdate = false;
+    const now = performance.now();
+    if (now - lastShadow.current >= SHADOW_EVERY_MS) {
+      gl.shadowMap.needsUpdate = true;
+      lastShadow.current = now;
+    }
     const [x, y, z] = sunDirection(renderTime(latest.current.time), latest.current.phase);
     dir.set(x, y, z);
     light.current?.position.copy(dir).multiplyScalar(LIGHT_DISTANCE);
