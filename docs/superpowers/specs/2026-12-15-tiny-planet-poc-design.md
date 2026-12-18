@@ -1,5 +1,9 @@
 # Tiny Planet — Design & Proof-of-Concept Scope
 
+> **2026-12-18:** turns are gone. Time, day/night, wolves, population, movement, combat and research now work as
+> described in [the real-time design](2026-12-18-realtime-day-night-design.md); where this document disagrees, that one
+> wins. Online play is paused until it supports real-time play.
+
 _2026-12-15_
 
 ## Intent

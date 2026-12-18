@@ -29,6 +29,9 @@ To play in a desktop browser, run `npm run dev:game` and open http://localhost:5
 
 ## Online play (Supabase)
 
+> Paused: the game is real-time now and online play still assumes turns. The menu shows it as "coming back soon"; the
+> code and schema below are kept for when it returns.
+
 Two players join the same game with a 5-character code. There are no accounts: each device keeps a random ID. Each action goes into a shared log, and both devices replay it through the same engine. The tables are deliberately public (see `supabase/migrations/`).
 
 1. Create a project at supabase.com.
