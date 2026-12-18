@@ -4,7 +4,7 @@ import { generateWorld, hexDistances, isWalkable, type World } from './mapgen';
 import { tick } from './sim';
 import { createInitialState, type GameState, type PlayerId, type Unit } from './state';
 
-export const setup = (seed = 7, isAI = false, maxDays = 10) => {
+export const setup = (seed = 7, isAI = false, maxDays: number | null = 10) => {
   const world = generateWorld(seed);
   const state = createInitialState(world, { maxDays, players: [{ name: 'A', isAI }, { name: 'B', isAI }] });
   return { world, state };

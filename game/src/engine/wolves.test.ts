@@ -4,6 +4,7 @@ import { hexDistances, isWalkable, type World } from './mapgen';
 import { isDark } from './sun';
 import { act, put, runFor, setup } from './testkit';
 import { tick } from './sim';
+import { wolfWalkable } from './wolves';
 import type { GameState, Wolf } from './state';
 
 const wolf = (s: GameState, tile: number): Wolf => {
@@ -96,18 +97,18 @@ describe('wolves', () => {
     expect(after.wolves.find((x) => x.id === w.id)!.target).not.toBe(farm);
   });
 
-  it('are driven off by troops arriving, and the building survives', () => {
+  it('flee or die when troops come, and the building survives', () => {
     const { world, s, farm, start } = nightFarm();
     wolf(s, start);
-    // The wolf is one step from the farm; a horseman sets out from the capital (10 s away).
-    let m = runFor(world, s, 45);
+    // The wolf is closing in on the farm; a horseman sets out from the capital (10 s away).
+    let m = runFor(world, s, 20);
     expect(m.wolves[0].target).toBe(farm);
     const guard = put(m, 0, 'horseman', world.starts[0]);
     m = act(world, m, 0, { type: 'move', unitIds: [guard], to: farm });
     m = runFor(world, m, 30);
     const b = m.structures[farm];
     expect(b.kind === 'building' && b.burned).toBeFalsy();
-    expect(m.wolves[0].tile).not.toBe(farm);
+    expect(m.wolves.every((w) => w.tile !== farm)).toBe(true);
   });
 
   it('never end a tick on a tile with troops', () => {
@@ -131,5 +132,165 @@ describe('wolves', () => {
       const troopTiles = new Set(s.units.map((u) => u.tile));
       for (const w of s.wolves) expect(troopTiles.has(w.tile)).toBe(false);
     }
+  });
+
+  /** Night at capital 0's farm, no troops, wolves spawning off, and a straight run of open land from the farm. */
+  const openNight = () => {
+    const { world, s, farm } = nightFarm();
+    delete s.structures[farm];
+    return { world, s, from: farm };
+  };
+
+  it('run 7 tiles a minute', () => {
+    const { world, s, from } = openNight();
+    const path = walkFrom(world, from, 3)!;
+    const w = wolf(s, path[0]);
+    w.path = path.slice(1);
+    w.fleeing = true;
+    expect(runFor(world, s, 25.5).wolves[0].tile).toBe(path[2]);
+    expect(runFor(world, s, 25.9).wolves[0].tile).toBe(path[3]);
+  });
+
+  it('run from troops that come within 2 tiles', () => {
+    const { world, s, from } = openNight();
+    const path = walkFrom(world, from, 2)!;
+    wolf(s, path[2]);
+    put(s, 0, 'warrior', path[0]);
+    const after = runFor(world, s, 10);
+    const d = hexDistances(world.tiles, path[0], 6).get(after.wolves[0].tile) ?? 99;
+    expect(d).toBeGreaterThan(2);
+  });
+
+  it('die when a unit steps onto them', () => {
+    const { world, s, from } = openNight();
+    const path = walkFrom(world, from, 1)!;
+    wolf(s, path[1]);
+    const h = put(s, 0, 'horseman', path[0]);
+    const m = runFor(world, act(world, s, 0, { type: 'move', unitIds: [h], to: path[1] }), 8);
+    expect(m.wolves).toHaveLength(0);
+    expect(m.log.some((l) => /caught a wolf/.test(l.text))).toBe(true);
+  });
+
+  it('die at dusk if troops are waiting where they vanished', () => {
+    const { world, state } = setup();
+    const s = structuredClone(state);
+    s.wolvesSpawned = 99;
+    s.units = [];
+    const tile = world.tiles[world.starts[0]].neighbors.find((t) => isWalkable(world.tiles[t]))!;
+    expect(isDark(world.tiles[tile], 0, s.sunPhase)).toBe(false);
+    wolf(s, tile);
+    put(s, 0, 'warrior', tile);
+    const after = runFor(world, s, TIME.dayLength * 0.6);
+    expect(after.wolves).toHaveLength(0);
+  });
+
+  it('can stand on mountains', () => {
+    const { world, s } = openNight();
+    const mountain = world.tiles.find((t) => t.terrain === 'mountain' && isDark(t, s.time, s.sunPhase))!;
+    wolf(s, mountain.id);
+    expect(runFor(world, s, 1).wolves[0]).toBeDefined();
+    expect(wolfWalkable(mountain)).toBe(true);
+  });
+
+  it('stay put when cornered instead of stepping onto troops', () => {
+    const { world, s, from } = openNight();
+    const w = wolf(s, from);
+    for (const n of world.tiles[from].neighbors) if (wolfWalkable(world.tiles[n])) put(s, 0, 'warrior', n);
+    const after = runFor(world, s, 20);
+    const still = after.wolves.find((x) => x.id === w.id);
+    expect(still?.tile).toBe(from);
+  });
+
+  /** Capital 0 at night with nobody home. */
+  const emptyTown = () => {
+    const { world, state } = setup();
+    const s = structuredClone(state);
+    s.units = [];
+    s.wolvesSpawned = 99;
+    const cap = world.starts[0];
+    let t = 0;
+    while (!isDark(world.tiles[cap], t, s.sunPhase)) t += 0.5;
+    s.time = t + 1;
+    return { world, s, cap };
+  };
+
+  it('in a pack of 3 destroy an undefended settlement after 20 s', () => {
+    const { world, s, cap } = emptyTown();
+    for (let i = 0; i < 3; i++) wolf(s, cap);
+    expect(runFor(world, s, 19.8).structures[cap]?.kind).toBe('settlement');
+    const after = runFor(world, s, 20.2);
+    expect(after.structures[cap]?.kind).toBe('road');
+    expect(after.log.some((l) => /destroyed/.test(l.text))).toBe(true);
+  });
+
+  it('gather from nearby to attack a settlement as a pack', () => {
+    const { world, s, cap } = emptyTown();
+    const ring = [...hexDistances(world.tiles, cap, 3)].filter(([t, d]) => d === 3 && wolfWalkable(world.tiles[t]) && !s.structures[t]).slice(0, 3);
+    for (const [t] of ring) wolf(s, t);
+    expect(runFor(world, s, 70).structures[cap]?.kind).toBe('road');
+  });
+
+  it('need at least 3 to destroy a settlement', () => {
+    const { world, s, cap } = emptyTown();
+    wolf(s, cap);
+    wolf(s, cap);
+    expect(runFor(world, s, 40).structures[cap]?.kind).toBe('settlement');
+  });
+
+  it('are stopped by troops arriving at the settlement', () => {
+    const { world, s, cap } = emptyTown();
+    for (let i = 0; i < 3; i++) wolf(s, cap);
+    const road = world.tiles[cap].neighbors.find((t) => wolfWalkable(world.tiles[t]))!;
+    s.structures[road] = { kind: 'road' };
+    const h = put(s, 0, 'horseman', road);
+    let m = runFor(world, s, 5);
+    m = act(world, m, 0, { type: 'move', unitIds: [h], to: cap });
+    m = runFor(world, m, 20);
+    expect(m.structures[cap]?.kind).toBe('settlement');
+    expect(m.wolves.every((x) => x.tile !== cap)).toBe(true);
+  });
+
+  it('leave a road behind that troops can still walk over', () => {
+    const { world, s, cap } = emptyTown();
+    for (let i = 0; i < 3; i++) wolf(s, cap);
+    const far = [...hexDistances(world.tiles, cap, 4)].find(([t, d]) => d === 4 && wolfWalkable(world.tiles[t]) && world.tiles[t].terrain !== 'mountain')![0];
+    const w = put(s, 0, 'warrior', far);
+    const m = act(world, s, 0, { type: 'move', unitIds: [w], to: cap });
+    expect(() => runFor(world, m, 60)).not.toThrow();
+  });
+
+  it('stop tearing down a settlement when dawn hides them', () => {
+    const { world, state } = setup();
+    const s = structuredClone(state);
+    s.units = [];
+    s.wolvesSpawned = 99;
+    const cap = world.starts[0];
+    // Find the end of the capital's first night, then start 8 s before dawn.
+    let t = 0;
+    while (!isDark(world.tiles[cap], t, s.sunPhase)) t += 0.5;
+    while (isDark(world.tiles[cap], t, s.sunPhase)) t += 0.5;
+    s.time = t - 8;
+    for (let i = 0; i < 3; i++) wolf(s, cap);
+    const after = runFor(world, s, 30);
+    expect(after.structures[cap]?.kind).toBe('settlement');
+    expect(after.status).toBe('playing');
+  });
+
+  it('don’t finish burning a building once day hides them', () => {
+    const { world, state } = setup();
+    const s = structuredClone(state);
+    s.units = [];
+    s.wolvesSpawned = 99;
+    const cap = world.starts[0];
+    const farm = world.tiles[cap].neighbors.find((n) => isWalkable(world.tiles[n]))!;
+    s.structures[farm] = { kind: 'building', owner: 0, building: 'farm' };
+    let t = 0;
+    while (!isDark(world.tiles[farm], t, s.sunPhase)) t += 0.5;
+    while (isDark(world.tiles[farm], t, s.sunPhase)) t += 0.5;
+    s.time = t - 4;
+    wolf(s, farm);
+    const after = runFor(world, s, 20);
+    const b = after.structures[farm];
+    expect(b.kind === 'building' && b.burned).toBeFalsy();
   });
 });

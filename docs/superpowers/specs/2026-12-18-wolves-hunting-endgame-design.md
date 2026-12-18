@@ -1,6 +1,6 @@
 # Wolf hunting, survival endgame and a leaner economy — design
 
-Date: 2026-12-18 · Status: draft for approval · Builds on `2026-12-18-realtime-day-night-design.md` (that doc still
+Date: 2026-12-18 · Status: approved and built · Builds on `2026-12-18-realtime-day-night-design.md` (that doc still
 applies except where this one changes it).
 
 ## Intent
@@ -76,3 +76,12 @@ updated sweep (below) and adjust then.
 - Online play (still paused).
 - Units fighting wolves in combat rolls (catching always kills).
 - New unit or building types.
+
+## As built (notes for the next round)
+
+- The capital feeds 5 (other settlements 3) so a new game starts exactly at its food limit.
+- Settlements may be founded next to buildings too (buildings act as roads). Starting wood is 12.
+- Settlements grow a villager every 30 s, up to 3× faster with spare food; buildings are built by a villager who walks
+  from the nearest settlement and works 10 s.
+- Balance sweep (AI vs AI, 15 days): both sides snowball to 30–45 settlements and games end on the time limit; nobody
+  conquers. Settlements feeding people + growing villagers + cheap placement form a loop to rein in next.

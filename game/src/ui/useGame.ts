@@ -3,6 +3,7 @@ import { applyAction, IllegalActionError, type Action } from '../engine/actions'
 import { attackChance, reachableTiles } from '../engine/logic';
 import { generateWorld, type World } from '../engine/mapgen';
 import { tick } from '../engine/sim';
+import { isDark } from '../engine/sun';
 import { createInitialState, type BattleReport, type BeatReport, type GameState, type PlayerId } from '../engine/state';
 import { TIME } from '../rules';
 import { tickClock } from '../render/clock';
@@ -16,7 +17,7 @@ export interface Session {
 
 export interface NewGameConfig {
   seed: number;
-  maxDays: number;
+  maxDays: number | null;
 }
 
 /** At most this many simulation steps per animation frame (catching up after a hiccup). */
@@ -31,8 +32,10 @@ export const useGame = () => {
   const [seenBattle, setSeenBattle] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [focus, setFocus] = useState<FocusRequest | null>(null);
-  /** The clock stops while the main menu is open. */
+  /** The clock stops while the main menu is open, or when the player pauses. */
   const [paused, setPaused] = useState(true);
+  const [userPaused, setUserPaused] = useState(false);
+  const stopped = paused || userPaused;
   const me: PlayerId = 0;
 
   const sessionRef = useRef<Session | null>(null);
@@ -48,8 +51,8 @@ export const useGame = () => {
 
   // The game clock: run fixed ticks to keep up with real time.
   useEffect(() => {
-    tickClock.paused = paused;
-    if (paused) return;
+    tickClock.paused = stopped;
+    if (stopped) return;
     let frame = 0;
     let last = performance.now();
     let carry = 0;
@@ -69,7 +72,7 @@ export const useGame = () => {
     };
     frame = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(frame);
-  }, [paused, setSession]);
+  }, [stopped, setSession]);
 
   const newGame = useCallback(
     ({ seed, maxDays }: NewGameConfig) => {
@@ -82,6 +85,7 @@ export const useGame = () => {
         ],
       });
       setSession({ world, state });
+      setUserPaused(false);
       setSeenBattle(0);
       setSelected(world.starts[me]);
       setMovingUnits(null);
@@ -145,11 +149,16 @@ export const useGame = () => {
     }));
   }, [reach]);
 
-  /** Send the selected unit(s) toward `tile`. */
+  /** Send the selected unit(s) toward `tile`, or after the wolf on it. */
   const moveTo = useCallback(
     (tile: number) => {
       if (!reach?.tiles.has(tile)) return;
-      dispatch({ type: 'move', unitIds: reach.units.map((u) => u.id), to: tile });
+      const cur = sessionRef.current;
+      const wolf = cur?.state.wolves.find(
+        (w) => w.tile === tile && isDark(cur.world.tiles[tile], cur.state.time, cur.state.sunPhase),
+      );
+      if (wolf) dispatch({ type: 'hunt', unitIds: reach.units.map((u) => u.id), wolfId: wolf.id });
+      else dispatch({ type: 'move', unitIds: reach.units.map((u) => u.id), to: tile });
       setMovingUnits(null);
       setSelected(tile);
     },
@@ -212,6 +221,8 @@ export const useGame = () => {
     focusTile,
     paused,
     setPaused,
+    userPaused,
+    setUserPaused,
     newGame,
     quit,
     dispatch,

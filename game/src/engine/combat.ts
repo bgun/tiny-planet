@@ -2,6 +2,8 @@
 import { FORTIFICATIONS } from '../rules';
 import { log } from './actions';
 import { startBurn } from './burning';
+import { isDark } from './sun';
+import { killWolf } from './wolves';
 import { fortificationAt, unitPower } from './logic';
 import type { World } from './mapgen';
 import { rngStep } from './rng';
@@ -78,7 +80,7 @@ const fight = (state: GameState, attackers: Unit[], tile: number): Unit[] => {
 };
 
 /** Units step onto `tile`: fight whoever's there, then take a settlement, start a fire, or just stand. */
-export const arrive = (_world: World, state: GameState, units: Unit[], tile: number) => {
+export const arrive = (world: World, state: GameState, units: Unit[], tile: number) => {
   const p: PlayerId = units[0].owner;
   let movers = units;
   if (state.units.some((u) => u.tile === tile && u.owner !== p)) {
@@ -96,6 +98,7 @@ export const arrive = (_world: World, state: GameState, units: Unit[], tile: num
     state.units = state.units.filter((u) => u.id !== settler.id);
     movers = movers.filter((u) => u.id !== settler.id);
     captured = s.capital ? 'Capital' : FORTIFICATIONS[s.level - 1].name;
+    state.lastLoss[s.owner] = 'conquest';
     state.structures[tile] = { ...s, owner: p, capital: false, villagers: s.villagers + 1 };
   } else if (s?.kind === 'building' && s.owner !== p && !s.burned && movers.some((u) => u.path.length <= 1)) {
     // Troops stopping on a rival building set it alight; troops just passing through don't.
@@ -106,6 +109,12 @@ export const arrive = (_world: World, state: GameState, units: Unit[], tile: num
     captured ??= 'Fortified hex';
   }
   for (const u of movers) u.tile = tile;
+  // Catching a wolf: troops stepping onto a visible (night-time) wolf kill it.
+  if (isDark(world.tiles[tile], state.time, state.sunPhase)) {
+    for (const w of state.wolves.filter((x) => x.tile === tile)) killWolf(state, w.id, p);
+  }
+  // Hunters whose wolf is gone stand down.
+  for (const u of movers) if (u.hunting !== undefined && !state.wolves.some((w) => w.id === u.hunting)) delete u.hunting;
   if (captured) {
     log(state, `${state.players[p].name} captured a ${captured}`, p);
     if (justFought) report.captured = captured;

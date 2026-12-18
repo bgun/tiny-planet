@@ -109,6 +109,14 @@ export default function App() {
         {game.selected !== null && <TilePanel session={session} tile={game.selected} game={game} />}
       </div>
 
+      {game.userPaused && state.status === 'playing' && (
+        <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/40">
+          <button onClick={() => game.setUserPaused(false)} className="rounded-3xl bg-slate-900/95 px-8 py-5 text-center text-slate-100 shadow-2xl">
+            <div className="text-2xl font-bold">Paused</div>
+            <div className="mt-1 text-sm text-emerald-300">▶️ Resume</div>
+          </button>
+        </div>
+      )}
       {game.battle && <BattleCard state={state} battle={game.battle} me={game.me} nameOf={game.nameOf} onClose={game.dismissBattle} />}
       {techOpen && <TechPanel session={session} game={game} onClose={() => setTechOpen(false)} />}
       {state.status === 'ended' && <GameOver session={session} game={game} onNewGame={() => setMenuOpen(true)} />}

@@ -20,6 +20,7 @@ import {
 } from '../engine/logic';
 import { BUILDINGS, ECONOMY, FORTIFICATIONS, FORTIFIED_HEX, TERRAIN, UNITS, WOLVES, type BuildingId, type UnitId } from '../rules';
 import { mmss } from './clock';
+import { isDark } from '../engine/sun';
 import { ResourceList } from './format';
 import { ownerOf } from '../engine/state';
 import type { GameApi, Session } from './useGame';
@@ -62,6 +63,8 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
   const myTurn = state.status === 'playing';
   const p = game.me;
   const unitsHere = state.units.filter((u) => u.tile === tile);
+  // Wolves only show at night (by day they're hidden even from you).
+  const visibleWolves = isDark(t, state.time, state.sunPhase) ? state.wolves.filter((w) => w.tile === tile) : [];
 
   const roadCheck = checkRoad(world, state, p, tile);
   const settleCheck = checkSettlement(world, state, p, tile);
@@ -156,6 +159,15 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
         </div>
       )}
 
+      {visibleWolves.length > 0 && (
+        <div className="mt-2 rounded-xl bg-slate-800/70 px-3 py-2 text-sm">
+          🐺 {visibleWolves.length === 1 ? 'A wolf' : `${visibleWolves.length} wolves`}
+          <span className="text-xs text-slate-400">
+            {' '}
+            · select units (Move), then tap this tile to hunt it
+          </span>
+        </div>
+      )}
       {unitsHere.length > 0 && (
         <div className="mt-3 space-y-1.5">
           {myMovable.length > 1 && (
@@ -178,7 +190,7 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
                 <span className="h-2.5 w-2.5 rounded-full" style={{ background: state.players[u.owner].color }} />
                 <span className="font-semibold">{def.name}</span>
                 <span className="whitespace-nowrap text-xs text-slate-400">
-                  ⚔️{def.power} · 🏃{def.speed}/min{u.path.length ? ' · walking' : ''}
+                  ⚔️{def.power} · 🏃{def.speed}/min{u.hunting !== undefined ? ' · hunting' : u.path.length ? ' · walking' : ''}
                 </span>
                 {mine && !moving && (
                   <button
@@ -204,8 +216,8 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
           })}
           {moving && (
             <div className="text-xs text-slate-400">
-              Tap an outlined tile: green to go there, orange/red to attack (orange = better than even odds). Steps into
-              settlements and walls are half speed.
+              Tap an outlined tile: green to go there, orange/red to attack (orange = better than even odds). Tap a wolf's
+              tile to hunt it. Steps into settlements and walls are half speed.
             </div>
           )}
         </div>
@@ -225,7 +237,6 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
             <ActionButton
               check={settleCheck}
               title="Settlement"
-              detail="+2 VP"
               cost={
                 <>
                   <ResourceList value={settlementCost(state, p)} /> 👥{ECONOMY.settlementPop} move in
@@ -243,7 +254,7 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
                 key={b}
                 check={check}
                 title={def.name}
-                detail={hasOutput ? <ResourceList value={out} sign /> : def.vp ? `+${def.vp} VP` : undefined}
+                detail={hasOutput ? <ResourceList value={out} sign /> : undefined}
                 cost={
                   <>
                     <ResourceList value={def.cost} /> 👥1
@@ -274,9 +285,7 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
             <ActionButton
               check={fortify.check}
               title={`Fortify: ${FORTIFICATIONS[fortify.to - 1].name}`}
-              detail={`🛡️${FORTIFICATIONS[fortify.to - 2].defense}→${FORTIFICATIONS[fortify.to - 1].defense}${
-                FORTIFICATIONS[fortify.to - 1].vp ? ` · +${FORTIFICATIONS[fortify.to - 1].vp} VP` : ''
-              }`}
+              detail={`🛡️${FORTIFICATIONS[fortify.to - 2].defense}→${FORTIFICATIONS[fortify.to - 1].defense}`}
               cost={<ResourceList value={FORTIFICATIONS[fortify.to - 1].cost} />}
               onClick={() => game.dispatch({ type: 'fortifySettlement', tile })}
             />

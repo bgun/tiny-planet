@@ -20,6 +20,7 @@ const Toggle = ({ active, onClick, children, disabled }: { active: boolean; onCl
 
 /** A day lasts TIME.dayLength seconds: show game lengths in minutes too. */
 const minutes = (days: number) => Math.round((days * TIME.dayLength) / 60);
+const lengthLabel = (days: number | null) => (days === null ? 'No limit' : `${days} days`);
 
 export const MainMenu = ({
   onStart,
@@ -30,7 +31,7 @@ export const MainMenu = ({
   canResume: boolean;
   onResume: () => void;
 }) => {
-  const [maxDays, setMaxDays] = useState(TIME.defaultDays);
+  const [maxDays, setMaxDays] = useState<number | null>(TIME.defaultDays);
   const [seed, setSeed] = useState(randomSeed);
   const [rulesOpen, setRulesOpen] = useState(false);
 
@@ -58,9 +59,9 @@ export const MainMenu = ({
           <Label>Game length</Label>
           <div className="grid grid-cols-4 gap-2">
             {TIME.dayOptions.map((n) => (
-              <Toggle key={n} active={maxDays === n} onClick={() => setMaxDays(n)}>
-                {n} days
-                <span className="block text-2xs font-normal text-slate-300">{minutes(n)} min</span>
+              <Toggle key={String(n)} active={maxDays === n} onClick={() => setMaxDays(n)}>
+                {lengthLabel(n)}
+                <span className="block text-2xs font-normal text-slate-300">{n === null ? 'last one standing' : `${minutes(n)} min`}</span>
               </Toggle>
             ))}
           </div>

@@ -68,4 +68,22 @@ describe('real-time movement', () => {
     expect(unit(done, a)!.tile).toBe(path[4]);
     expect(unit(done, b)!.tile).toBe(path[4]);
   });
+
+  it('walks open land at two-thirds speed, never onto bare mountains', () => {
+    const { world, s, path } = roadOut();
+    const end = path[6];
+    const isOpen = (t: number) => ['plains', 'desert', 'forest'].includes(world.tiles[t].terrain) && !s.structures[t];
+    const a = world.tiles[end].neighbors.find((t) => isOpen(t) && world.tiles[t].neighbors.some((n) => n !== end && isOpen(n)))!;
+    const b = world.tiles[a].neighbors.find((n) => n !== end && isOpen(n))!;
+    const w = put(s, 0, 'warrior', end);
+    const m = act(world, s, 0, { type: 'move', unitIds: [w], to: b });
+    // 6 tiles/min = 10 s per road step; open land is ×1.5 = 15 s per step.
+    expect(unit(runFor(world, m, 29.9), w)!.tile).toBe(a);
+    expect(unit(runFor(world, m, 30.05), w)!.tile).toBe(b);
+    const h = put(s, 0, 'horseman', end);
+    const hm = act(world, s, 0, { type: 'move', unitIds: [h], to: a });
+    expect(unit(runFor(world, hm, 7.6), h)!.tile).toBe(a);
+    const mountain = world.tiles.find((t) => t.terrain === 'mountain' && !s.structures[t.id])!.id;
+    expect(() => act(world, s, 0, { type: 'move', unitIds: [w], to: mountain })).toThrow(/No road there|can't go/);
+  });
 });

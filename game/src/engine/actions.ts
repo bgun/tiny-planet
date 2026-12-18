@@ -22,6 +22,7 @@ import {
 } from './logic';
 import type { World } from './mapgen';
 import { orderMove } from './movement';
+import { isDark } from './sun';
 import { returnVillager, takeVillagers } from './population';
 import { sendWorker } from './workers';
 import type { GameState, PlayerId } from './state';
@@ -34,6 +35,8 @@ export type Action =
   | { type: 'train'; tile: number; unit: UnitId }
   /** Move units that share a tile one step, together. Moving onto enemies attacks with all of them. */
   | { type: 'move'; unitIds: number[]; to: number }
+  /** Chase a visible wolf with units sharing a tile, until it's caught, reaches a mountain, or day hides it. */
+  | { type: 'hunt'; unitIds: number[]; wolfId: number }
   /** Upgrade your settlement's fortification one level (Settlement → Stronghold → Fortress → Citadel). */
   | { type: 'fortifySettlement'; tile: number }
   /** Build walls on a hex next to your settlement. */
@@ -127,7 +130,20 @@ export const applyAction = (world: World, state: GameState, p: PlayerId, action:
       if (units.length !== ids.size || !units.length) throw new IllegalActionError('No such unit');
       const result = checkMove(world, s, p, units, action.to);
       if ('reason' in result) throw new IllegalActionError(result.reason);
+      for (const u of units) delete u.hunting;
       orderMove(world, s, units, action.to);
+      break;
+    }
+    case 'hunt': {
+      const ids = new Set(action.unitIds);
+      const units = s.units.filter((u) => ids.has(u.id));
+      if (units.length !== ids.size || !units.length) throw new IllegalActionError('No such unit');
+      const wolf = s.wolves.find((w) => w.id === action.wolfId);
+      if (!wolf || !isDark(world.tiles[wolf.tile], s.time, s.sunPhase)) throw new IllegalActionError("Can't see that wolf");
+      const result = checkMove(world, s, p, units, wolf.tile);
+      if ('reason' in result) throw new IllegalActionError(result.reason === 'No road there' ? "Can't reach that wolf" : result.reason);
+      for (const u of units) u.hunting = wolf.id;
+      orderMove(world, s, units, wolf.tile);
       break;
     }
     case 'fortifySettlement': {

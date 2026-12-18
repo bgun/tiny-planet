@@ -24,7 +24,8 @@ export const totalPop = (state: GameState, p: PlayerId) => {
 
 /** How many people the player's food income can feed. */
 export const popCap = (world: World, state: GameState, p: PlayerId) =>
-  Math.max(1, Math.floor(income(world, state, p).food / ECONOMY.foodPerPop));
+  settlementsOf(state, p).reduce((n, [, s]) => n + ECONOMY.settlementFeeds + (s.capital ? ECONOMY.capitalFeedsExtra : 0), 0) +
+  Math.floor(income(world, state, p).food / ECONOMY.foodPerPop);
 
 /** Road distance from `from` to every tile reachable along roads, bridges, buildings and settlements (anyone's). */
 export const roadDistances = (world: World, state: GameState, from: number): Map<number, number> => {

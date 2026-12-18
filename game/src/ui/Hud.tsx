@@ -1,4 +1,4 @@
-import { income, victoryPoints } from '../engine/logic';
+import { income } from '../engine/logic';
 import { popCap, settlementsOf, totalPop } from '../engine/population';
 import { isDark } from '../engine/sun';
 import { RESOURCES } from '../rules';
@@ -21,16 +21,24 @@ export const Hud = ({ session, game, onMenu }: { session: Session; game: GameApi
           <button onClick={onMenu} className="-ml-1 rounded-lg px-2 py-1 text-slate-400 active:bg-slate-800" aria-label="Menu">
             ☰
           </button>
+          <button
+            onClick={() => game.setUserPaused(!game.userPaused)}
+            className="rounded-lg px-1.5 py-1 text-slate-300 active:bg-slate-800"
+            aria-label={game.userPaused ? 'Resume' : 'Pause'}
+          >
+            {game.userPaused ? '▶️' : '⏸️'}
+          </button>
           <span className="whitespace-nowrap font-semibold">
-            {night ? '🌙' : '☀️'} Day {Math.min(dayOf(state.time), state.maxDays)}
-            <span className="text-slate-400">/{state.maxDays}</span>
+            {night ? '🌙' : '☀️'} Day {state.maxDays === null ? dayOf(state.time) : Math.min(dayOf(state.time), state.maxDays)}
+            {state.maxDays !== null && <span className="text-slate-400">/{state.maxDays}</span>}
           </span>
           <span className="ml-auto flex items-center gap-1 whitespace-nowrap">
             {state.players.map((p) => (
               <span key={p.id} className="flex items-center gap-1.5 rounded-full px-2 py-0.5">
-                <span className="h-2.5 w-2.5 rounded-full" style={{ background: p.color }} />
-                {game.nameOf(p.id)}
-                <span className="font-bold">{victoryPoints(state, p.id).total}</span>
+                <span className="h-2.5 w-2.5 rounded-full" style={{ background: p.color }} title={game.nameOf(p.id)} />
+                <span className="font-bold" title="Settlements">
+                  🏘️{settlementsOf(state, p.id).length}
+                </span>
               </span>
             ))}
           </span>

@@ -12,7 +12,6 @@ import {
   fortificationAt,
   income,
   isLand,
-  victoryPoints,
 } from './logic';
 import { hexDistances } from './mapgen';
 import { totalPop } from './population';
@@ -148,7 +147,7 @@ describe('disbanding', () => {
 });
 
 describe('fortifications', () => {
-  it('settlements fortify step by step (tech-gated); Citadel is worth VP', () => {
+  it('settlements fortify step by step (tech-gated) up to Citadel', () => {
     const { world, state } = setup();
     const s = rich(state);
     const cap = world.starts[0];
@@ -158,10 +157,8 @@ describe('fortifications', () => {
     expect(checkFortifySettlement(t, 0, cap)).toMatchObject({ to: 3, check: { soft: true } });
     t.players[0].techs.push('masonry', 'engineering');
     t = act(world, t, 0, { type: 'fortifySettlement', tile: cap });
-    const vpBefore = victoryPoints(t, 0).total;
     t = act(world, t, 0, { type: 'fortifySettlement', tile: cap });
     expect(fortificationAt(t, cap, 0).name).toBe('Citadel');
-    expect(victoryPoints(t, 0).total).toBe(vpBefore + 1);
     expect(checkFortifySettlement(t, 0, cap)).toBeNull();
   });
 

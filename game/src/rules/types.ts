@@ -34,7 +34,6 @@ export interface BuildingDef {
   requiresTech?: string;
   /** Fractional bonus to the owner's total income, e.g. { food: 0.25 } = +25% food. Doesn't stack: the largest bonus per resource applies. */
   modifiers?: Resources;
-  vp?: number;
   /**
    * Set on upgrades: this building isn't placed fresh, it replaces an existing `upgradeOf` building in place
    * (paying this `cost`, once `requiresTech` is known). Same tile, same people.
@@ -70,7 +69,6 @@ export interface FortificationDef {
   /** Cost to upgrade TO this level. */
   cost: Resources;
   requiresTech?: string;
-  vp?: number;
   /** Model file in game/public/models (without .glb). */
   model: string;
 }
@@ -81,5 +79,4 @@ export interface TechDef {
   /** Seconds of research at the base rate. */
   time: number;
   requires: string[];
-  vp?: number;
 }

@@ -9,7 +9,7 @@ export const FORTIFICATIONS: FortificationDef[] = [
   { name: 'Settlement', defense: 1, cost: {}, model: 'settlement_1' },
   { name: 'Stronghold', defense: 2, cost: { wood: 4, ore: 4 }, model: 'settlement_2' },
   { name: 'Fortress', defense: 3, cost: { wood: 6, ore: 8 }, requiresTech: 'masonry', model: 'settlement_3' },
-  { name: 'Citadel', defense: 4, cost: { wood: 6, ore: 14 }, requiresTech: 'engineering', vp: 1, model: 'settlement_4' },
+  { name: 'Citadel', defense: 4, cost: { wood: 6, ore: 14 }, requiresTech: 'engineering', model: 'settlement_4' },
 ];
 
 /** Fortifying a hex next to your settlement: walls that help whoever of yours defends it. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { duelWinChance } from './combat';
-import { checkTrain, income, victoryPoints } from './logic';
+import { checkTrain, income } from './logic';
 import { totalPop } from './population';
 import { act, put, roadOut, runFor, unit } from './testkit';
 import type { GameState } from './state';
@@ -88,14 +88,11 @@ describe('captures and burning', () => {
     expect(income(world, r, 0).food).toBeGreaterThan(food);
   });
 
-  it('takes away a burned building’s VP and unlocks', () => {
-    const { world, s, path } = roadOut();
+  it('takes away a burned building’s unlocks', () => {
+    const { s, path } = roadOut();
     s.players[0].techs.push('horsebackRiding');
     s.structures[path[1]] = { kind: 'building', owner: 0, building: 'stables', burned: true };
-    s.structures[path[2]] = { kind: 'building', owner: 0, building: 'monument', burned: true };
     expect(checkTrain(s, 0, path[0], 'horseman')?.reason).toBe('Needs a Stables');
-    expect(victoryPoints(s, 0).buildings).toBe(0);
-    void world;
   });
 
   it('keeps going after a player loses their last settlement', () => {

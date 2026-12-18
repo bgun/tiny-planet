@@ -1,7 +1,8 @@
 // Units walk tile to tile in real time. A move order gives every unit in the stack the same path and pace.
 import { TIME } from '../rules';
 import { arrive } from './combat';
-import { isOffRoadStep, isTraversable, unitDef } from './logic';
+import { isTraversable, stepFactor, unitDef } from './logic';
+import { isDark } from './sun';
 import type { World } from './mapgen';
 import type { GameState, PlayerId, Unit } from './state';
 
@@ -27,8 +28,7 @@ export const findPath = (world: World, state: GameState, from: number, to: numbe
 };
 
 /** Seconds one step takes at `speed` tiles per minute. */
-export const stepSeconds = (state: GameState, from: number, to: number, speed: number) =>
-  (60 / speed) * (isOffRoadStep(state, from, to) ? TIME.offRoadFactor : 1);
+export const stepSeconds = (state: GameState, from: number, to: number, speed: number) => (60 / speed) * stepFactor(state, from, to);
 
 /** A stack's pace: its slowest member's speed. */
 export const stackSpeed = (units: Unit[]) => Math.min(...units.map((u) => unitDef(u.type).speed));
@@ -86,5 +86,36 @@ export const advanceUnits = (world: World, state: GameState) => {
       u.progress = 0;
       u.stepTime = u.path.length ? stepSeconds(state, tile, u.path[0], u.speed) : 0;
     }
+  }
+};
+
+/**
+ * Hunters re-route toward their wolf whenever they're between steps. They give up (and stand where they are) when
+ * the wolf is gone, hidden by daylight, or somewhere they can't go (a mountain).
+ */
+export const advanceHunts = (world: World, state: GameState) => {
+  const groups = new Map<string, Unit[]>();
+  for (const u of state.units) {
+    if (u.hunting === undefined) continue;
+    const key = `${u.owner}:${u.tile}:${u.hunting}`;
+    groups.set(key, [...(groups.get(key) ?? []), u]);
+  }
+  for (const units of groups.values()) {
+    const wolf = state.wolves.find((w) => w.id === units[0].hunting);
+    const lost =
+      !wolf ||
+      !isDark(world.tiles[wolf.tile], state.time, state.sunPhase) ||
+      !isTraversable(world, state, wolf.tile) ||
+      !findPath(world, state, units[0].tile, wolf.tile);
+    if (lost) {
+      for (const u of units) {
+        delete u.hunting;
+        // Finish the step underway, then stop.
+        u.path = u.progress > 0 ? u.path.slice(0, 1) : [];
+      }
+      continue;
+    }
+    // Between steps: head for wherever the wolf is now.
+    if (units.every((u) => u.progress === 0) && units[0].path.at(-1) !== wolf.tile) orderMove(world, state, units, wolf.tile);
   }
 };

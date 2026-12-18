@@ -3,7 +3,7 @@
 import { createClient, type RealtimeChannel } from '@supabase/supabase-js';
 import type { Action } from '../engine/actions';
 import type { PlayerId } from '../engine/state';
-import { BUILDINGS, ECONOMY, TECHS, TERRAIN, UNITS, VICTORY, WORLD } from '../rules';
+import { BUILDINGS, ECONOMY, TECHS, TERRAIN, UNITS, WORLD } from '../rules';
 
 const url = import.meta.env.VITE_SUPABASE_URL;
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
@@ -46,7 +46,7 @@ export const deviceId = (() => {
 
 /** Fingerprint of the rule tables: two clients with different rules would replay to different states. */
 export const rulesVersion = (() => {
-  const text = JSON.stringify({ TERRAIN, WORLD, BUILDINGS, UNITS, TECHS, ECONOMY, VICTORY });
+  const text = JSON.stringify({ TERRAIN, WORLD, BUILDINGS, UNITS, TECHS, ECONOMY });
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
   return (h >>> 0).toString(16).padStart(8, '0');

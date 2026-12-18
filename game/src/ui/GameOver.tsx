@@ -1,23 +1,38 @@
-import { victoryPoints, winner } from '../engine/logic';
+import { settlementsOf, totalPop } from '../engine/population';
+import { dayOf } from './clock';
 import type { GameApi, Session } from './useGame';
 
-const ROWS = [
-  ['settlements', 'Settlements'],
-  ['buildings', 'Buildings'],
-  ['techs', 'Technology'],
-  ['largestArmy', 'Largest army'],
-] as const;
+const REASON: Record<string, string> = {
+  conquest: 'by conquest',
+  wolves: 'to the wolves',
+  time: 'when time ran out',
+};
 
+/** End of game: who's left standing, and how. */
 export const GameOver = ({ session, game, onNewGame }: { session: Session; game: GameApi; onNewGame: () => void }) => {
   const { state } = session;
-  const w = winner(state);
-  const vp = [victoryPoints(state, 0), victoryPoints(state, 1)];
+  const result = state.result;
+  const winner = result?.winner ?? null;
+  const reason = result?.reason ?? 'time';
+  const headline = winner === null ? (reason === 'wolves' ? 'The wolves won' : 'Draw') : winner === game.me ? 'You win!' : 'You lose';
+  const loser = winner === null ? null : winner === 0 ? 1 : 0;
+  const detail =
+    winner === null
+      ? reason === 'wolves'
+        ? 'Both villages fell.'
+        : 'Neither side came out ahead.'
+      : reason === 'time'
+        ? `${game.nameOf(winner)} held more when time ran out.`
+        : `${game.nameOf(loser!)} lost their last settlement ${REASON[reason]}.`;
 
   return (
     <div className="pointer-events-auto absolute inset-0 flex items-center justify-center bg-black/60 px-6">
       <div className="w-full max-w-sm rounded-3xl bg-slate-950/95 p-6 text-slate-100 shadow-2xl">
-        <div className="text-center text-4xl">{w === game.me ? '🏆' : w === null ? '🤝' : '💀'}</div>
-        <h2 className="mt-2 text-center text-2xl font-bold">{w === null ? 'Draw' : w === game.me ? 'You win!' : `${game.nameOf(w)} wins`}</h2>
+        <div className="text-center text-4xl">{winner === game.me ? '🏆' : winner === null ? (reason === 'wolves' ? '🐺' : '🤝') : '💀'}</div>
+        <h2 className="mt-2 text-center text-2xl font-bold">{headline}</h2>
+        <p className="mt-1 text-center text-sm text-slate-400">
+          {detail} Day {dayOf(state.time)}.
+        </p>
         <table className="mt-4 w-full text-sm">
           <thead>
             <tr className="text-slate-400">
@@ -30,17 +45,29 @@ export const GameOver = ({ session, game, onNewGame }: { session: Session; game:
             </tr>
           </thead>
           <tbody>
-            {ROWS.map(([key, label]) => (
-              <tr key={key}>
-                <td className="py-1 text-slate-300">{label}</td>
-                <td className="text-right">{vp[0][key]}</td>
-                <td className="text-right">{vp[1][key]}</td>
-              </tr>
-            ))}
-            <tr className="border-t border-slate-700 font-bold">
-              <td className="py-1.5">Total</td>
-              <td className="text-right">{vp[0].total}</td>
-              <td className="text-right">{vp[1].total}</td>
+            <tr>
+              <td className="py-1 text-slate-300">Settlements</td>
+              {state.players.map((p) => (
+                <td key={p.id} className="text-right">
+                  {settlementsOf(state, p.id).length}
+                </td>
+              ))}
+            </tr>
+            <tr>
+              <td className="py-1 text-slate-300">People</td>
+              {state.players.map((p) => (
+                <td key={p.id} className="text-right">
+                  {totalPop(state, p.id)}
+                </td>
+              ))}
+            </tr>
+            <tr>
+              <td className="py-1 text-slate-300">Techs</td>
+              {state.players.map((p) => (
+                <td key={p.id} className="text-right">
+                  {p.techs.length}
+                </td>
+              ))}
             </tr>
           </tbody>
         </table>

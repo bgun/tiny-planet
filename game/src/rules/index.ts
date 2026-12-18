@@ -6,7 +6,6 @@ export { UNITS, type UnitId } from './units';
 export { TECHS, type TechId } from './techs';
 export { ECONOMY } from './economy';
 export { FORTIFICATIONS, FORTIFIED_HEX } from './fortifications';
-export { VICTORY } from './victory';
 export { CLOUDS, GRASS, PUFFS, TORCHES, VISUALS, WATER } from './visuals';
 export { RESEARCH, TIME, WOLVES } from './time';
 

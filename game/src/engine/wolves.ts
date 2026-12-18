@@ -1,10 +1,27 @@
-// Wolves roam the dark, avoid troops, and burn unguarded buildings. In daylight they freeze and vanish.
+// Wolves roam the dark, run from troops, and burn unguarded buildings. In daylight they freeze and vanish.
+// Any unit that catches one (steps onto it, or is waiting where it reappears at dusk) kills it.
 import { TIME, WOLVES } from '../rules';
 import { startBurn } from './burning';
-import { hexDistances, isWalkable, type World } from './mapgen';
+import { hexDistances, type Tile, type World } from './mapgen';
+import { log } from './actions';
 import { rngStep } from './rng';
 import { isDark } from './sun';
-import type { GameState, Wolf } from './state';
+import type { GameState, PlayerId, Wolf } from './state';
+
+/** Wolves go over open land and mountains (troops can't follow onto bare mountains). */
+export const wolfWalkable = (tile: Pick<Tile, 'terrain'>) =>
+  tile.terrain === 'plains' || tile.terrain === 'desert' || tile.terrain === 'forest' || tile.terrain === 'mountain';
+
+/** A unit caught a wolf. */
+export const killWolf = (state: GameState, wolfId: number, by: PlayerId) => {
+  const wolf = state.wolves.find((w) => w.id === wolfId);
+  if (!wolf) return;
+  state.wolves = state.wolves.filter((w) => w.id !== wolfId);
+  const s = state.structures[wolf.tile];
+  if (s?.kind === 'building' && s.burning?.by === 'wolf' && !state.wolves.some((w) => w.tile === wolf.tile)) delete s.burning;
+  const name = state.players[by].name;
+  log(state, `${name === 'You' ? 'Your' : `${name}'s`} troops caught a wolf`, by);
+};
 
 const rand = (state: GameState) => {
   const [v, next] = rngStep(state.rng);
@@ -36,7 +53,7 @@ const explore = (world: World, from: number, radius: number, feared: Set<number>
     const t = queue[i];
     if (dist.get(t)! >= radius) continue;
     for (const nb of world.tiles[t].neighbors) {
-      if (prev.has(nb) || feared.has(nb) || !isWalkable(world.tiles[nb])) continue;
+      if (prev.has(nb) || feared.has(nb) || !wolfWalkable(world.tiles[nb])) continue;
       prev.set(nb, t);
       dist.set(nb, dist.get(t)! + 1);
       queue.push(nb);
@@ -68,7 +85,7 @@ const spawn = (world: World, state: GameState) => {
   const troops = new Set(state.units.map((u) => u.tile));
   const dark = (id: number) => isDark(world.tiles[id], state.time, state.sunPhase);
   const fits = (id: number, anywhere: boolean) =>
-    isWalkable(world.tiles[id]) && !near.has(id) && !troops.has(id) && dark(id) && (anywhere || reach.has(id));
+    wolfWalkable(world.tiles[id]) && world.tiles[id].terrain !== 'mountain' && !near.has(id) && !troops.has(id) && dark(id) && (anywhere || reach.has(id));
   let options = world.tiles.filter((t) => fits(t.id, false));
   if (!options.length) options = world.tiles.filter((t) => fits(t.id, true));
   if (!options.length) return false;
@@ -77,28 +94,67 @@ const spawn = (world: World, state: GameState) => {
   return true;
 };
 
-/** Troops came onto the wolf's tile: it dashes to a free neighbor and runs for the dark. Gone if cornered. */
-const driveOff = (world: World, state: GameState, wolf: Wolf, feared: Set<number>) => {
-  const s = state.structures[wolf.tile];
-  if (s?.kind === 'building' && s.burning?.by === 'wolf') delete s.burning;
-  const exits = world.tiles[wolf.tile].neighbors.filter((n) => isWalkable(world.tiles[n]) && !feared.has(n));
-  if (!exits.length) {
-    state.wolves = state.wolves.filter((w) => w.id !== wolf.id);
-    return;
+/**
+ * Troops within WOLVES.fleeRadius: the neighbor that's farthest from every unit (mountains preferred on ties), or
+ * null to stay put (cornered, or nowhere better).
+ */
+const fleeStep = (world: World, state: GameState, wolf: Wolf, feared: Set<number>): number | null | undefined => {
+  const near = new Map<number, number>(hexDistances(world.tiles, wolf.tile, WOLVES.fleeRadius + 1));
+  const threats = state.units.filter((u) => (near.get(u.tile) ?? Infinity) <= WOLVES.fleeRadius);
+  if (!threats.length) return undefined;
+  const distTo = (t: number) => {
+    let best = Infinity;
+    for (const u of threats) best = Math.min(best, hexDistances(world.tiles, t, WOLVES.fleeRadius + 2).get(u.tile) ?? WOLVES.fleeRadius + 3);
+    return best;
+  };
+  const here = distTo(wolf.tile);
+  let best: number | null = null;
+  let bestScore = here;
+  for (const n of world.tiles[wolf.tile].neighbors) {
+    if (!wolfWalkable(world.tiles[n]) || feared.has(n)) continue;
+    const score = distTo(n) + (world.tiles[n].terrain === 'mountain' ? 0.5 : 0);
+    if (score > bestScore) [best, bestScore] = [n, score];
   }
-  wolf.tile = exits[Math.floor(rand(state) * exits.length)];
-  const { dist, pathTo } = explore(world, wolf.tile, 4, feared);
-  const away = [...dist.keys()].filter((t) => dist.get(t)! >= 2 && isDark(world.tiles[t], state.time, state.sunPhase));
-  wolf.path = away.length ? pathTo(away[Math.floor(rand(state) * away.length)]) : [];
-  wolf.progress = 0;
-  wolf.target = null;
-  wolf.fleeing = wolf.path.length > 0;
+  return best;
 };
 
-/** At a tile: keep burning, hunt the nearest unguarded building, or wander. */
+/** Wolves in a pack this big go for settlements. */
+const PACK = 3;
+
+/** An undefended settlement with a pack of visible wolves within hunting range of it, nearest first. */
+const packTarget = (world: World, state: GameState, wolf: Wolf, feared: Set<number>) => {
+  const near = hexDistances(world.tiles, wolf.tile, WOLVES.huntRadius);
+  const dark = state.wolves.filter((w) => isDark(world.tiles[w.tile], state.time, state.sunPhase));
+  let best: number | null = null;
+  let bestDist = Infinity;
+  for (const [key, s] of Object.entries(state.structures)) {
+    const t = Number(key);
+    if (s.kind !== 'settlement' || feared.has(t) || !near.has(t)) continue;
+    const around = hexDistances(world.tiles, t, WOLVES.huntRadius);
+    if (dark.filter((w) => around.has(w.tile)).length < PACK) continue;
+    if (near.get(t)! < bestDist) [best, bestDist] = [t, near.get(t)!];
+  }
+  return best;
+};
+
+/** At a tile: hold a settlement with the pack, keep burning, hunt the nearest unguarded building, or wander. */
 const decide = (world: World, state: GameState, wolf: Wolf, feared: Set<number>) => {
   if (wolf.fleeing && wolf.path.length) return;
   wolf.fleeing = false;
+  // Packs come first: gather on (and stay on) an undefended settlement.
+  const town = packTarget(world, state, wolf, feared);
+  if (town !== null) {
+    wolf.target = town;
+    if (town === wolf.tile) {
+      wolf.path = [];
+      return;
+    }
+    const { dist, pathTo } = explore(world, wolf.tile, WOLVES.huntRadius, feared);
+    if (dist.has(town)) {
+      wolf.path = pathTo(town).slice(0, 1);
+      return;
+    }
+  }
   if (huntable(state, wolf.tile, feared)) {
     wolf.target = wolf.tile;
     wolf.path = [];
@@ -126,7 +182,7 @@ const decide = (world: World, state: GameState, wolf: Wolf, feared: Set<number>)
     return;
   }
   wolf.target = null;
-  const steps = world.tiles[wolf.tile].neighbors.filter((n) => isWalkable(world.tiles[n]) && !feared.has(n));
+  const steps = world.tiles[wolf.tile].neighbors.filter((n) => wolfWalkable(world.tiles[n]) && !feared.has(n));
   wolf.path = steps.length ? [steps[Math.floor(rand(state) * steps.length)]] : [];
 };
 
@@ -137,14 +193,25 @@ export const advanceWolves = (world: World, state: GameState) => {
   }
   const feared = fearedTiles(world, state);
   for (const wolf of [...state.wolves]) {
-    if (feared.has(wolf.tile)) {
-      driveOff(world, state, wolf, feared);
+    const dark = isDark(world.tiles[wolf.tile], state.time, state.sunPhase);
+    const waiting = state.units.find((u) => u.tile === wolf.tile);
+    if (waiting) {
+      // Troops are standing where it is: if it's visible (night), they catch it. By day it's hidden from them.
+      if (dark) killWolf(state, wolf.id, waiting.owner);
       continue;
     }
-    if (!isDark(world.tiles[wolf.tile], state.time, state.sunPhase)) continue;
-    if (!wolf.path.length) {
-      decide(world, state, wolf, feared);
-      if (!wolf.path.length) continue;
+    if (!dark) continue;
+    if (!wolf.path.length || (!wolf.fleeing && wolf.progress === 0)) {
+      const flee = fleeStep(world, state, wolf, feared);
+      if (flee !== undefined) {
+        wolf.path = flee === null ? [] : [flee];
+        wolf.fleeing = flee !== null;
+        wolf.target = null;
+        if (flee === null) continue;
+      } else if (!wolf.path.length) {
+        decide(world, state, wolf, feared);
+        if (!wolf.path.length) continue;
+      }
     }
     wolf.progress += (TIME.tick * WOLVES.speed) / 60;
     if (wolf.progress < 1 - 1e-6) continue;
@@ -158,5 +225,6 @@ export const advanceWolves = (world: World, state: GameState) => {
     wolf.tile = next;
     wolf.path.shift();
     if (!wolf.fleeing) wolf.path = [];
+    else if (!wolf.path.length) wolf.fleeing = false;
   }
 };

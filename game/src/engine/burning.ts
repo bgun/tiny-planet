@@ -3,6 +3,7 @@ import { WOLVES } from '../rules';
 import { log } from './actions';
 import { buildingDef } from './logic';
 import type { World } from './mapgen';
+import { isDark } from './sun';
 import type { GameState, PlayerId } from './state';
 
 export const startBurn = (state: GameState, tile: number, by: PlayerId | 'wolf') => {
@@ -12,14 +13,38 @@ export const startBurn = (state: GameState, tile: number, by: PlayerId | 'wolf')
 };
 
 /** Is the arsonist still there and the owner still absent? */
-const stillBurning = (state: GameState, tile: number, by: PlayerId | 'wolf', owner: PlayerId) => {
+const stillBurning = (world: World, state: GameState, tile: number, by: PlayerId | 'wolf', owner: PlayerId) => {
   if (state.units.some((u) => u.tile === tile && u.owner === owner)) return false;
-  if (by === 'wolf') return state.wolves.some((w) => w.tile === tile && !w.fleeing);
+  // A wolf's fire goes out when day hides it.
+  if (by === 'wolf') return isDark(world.tiles[tile], state.time, state.sunPhase) && state.wolves.some((w) => w.tile === tile && !w.fleeing);
   // Only troops standing there keep a fire going: walking off (or past) puts it out.
   return state.units.some((u) => u.tile === tile && u.owner === by && !u.path.length);
 };
 
-export const advanceBurns = (_world: World, state: GameState) => {
+/** 3+ wolves on an undefended settlement tear it down after WOLVES.packBurnTime; it's left as a plain road. */
+const advanceRavaging = (world: World, state: GameState) => {
+  for (const [key, s] of Object.entries(state.structures)) {
+    if (s.kind !== 'settlement') continue;
+    const tile = Number(key);
+    // Wolves only act in the dark: at dawn a pack is hidden and the attack stops.
+    const dark = isDark(world.tiles[tile], state.time, state.sunPhase);
+    const pack = dark ? state.wolves.filter((w) => w.tile === tile && !w.fleeing).length : 0;
+    const guarded = state.units.some((u) => u.tile === tile && u.owner === s.owner);
+    if (pack < 3 || guarded) {
+      delete s.ravaging;
+      continue;
+    }
+    s.ravaging ??= { since: state.time };
+    if (state.time - s.ravaging.since + 1e-6 < WOLVES.packBurnTime) continue;
+    state.structures[tile] = { kind: 'road' };
+    state.lastLoss[s.owner] = 'wolves';
+    const owner = state.players[s.owner].name;
+    log(state, `Wolves destroyed ${owner === 'You' ? 'your' : `${owner}'s`} ${s.capital ? 'capital' : 'settlement'}`, s.owner);
+  }
+};
+
+export const advanceBurns = (world: World, state: GameState) => {
+  advanceRavaging(world, state);
   // Troops standing on a rival building set it alight (whenever they came to a stop there).
   for (const u of state.units) {
     if (u.path.length) continue;
@@ -28,7 +53,7 @@ export const advanceBurns = (_world: World, state: GameState) => {
   }
   for (const [key, s] of Object.entries(state.structures)) {
     if (s.kind !== 'building' || !s.burning) continue;
-    if (!stillBurning(state, Number(key), s.burning.by, s.owner)) {
+    if (!stillBurning(world, state, Number(key), s.burning.by, s.owner)) {
       delete s.burning;
       continue;
     }

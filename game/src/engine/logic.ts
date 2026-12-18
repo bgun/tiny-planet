@@ -8,7 +8,6 @@ import {
   TECHS,
   TERRAIN,
   UNITS,
-  VICTORY,
   type BuildingDef,
   type BuildingId,
   type Resource,
@@ -17,6 +16,7 @@ import {
   type TechId,
   type UnitDef,
   type UnitId,
+  TIME,
 } from '../rules';
 import { hexDistances, type World } from './mapgen';
 import { duelWinChance } from './combat';
@@ -162,7 +162,8 @@ export const checkSettlement = (world: World, state: GameState, p: PlayerId, til
   for (const id of near.keys()) {
     if (state.structures[id]?.kind === 'settlement') return hard('Too close to another settlement');
   }
-  if (!touchesNetwork(world, state, p, tile, ['road', 'bridge'])) return hard('Must connect to your roads');
+  // Buildings act as roads, so a settlement may also go next to one.
+  if (!touchesNetwork(world, state, p, tile)) return hard('Must connect to your roads');
   return affordCheck(state, p, settlementCost(state, p)) ?? villagerCheck(world, state, p, tile, ECONOMY.settlementPop);
 };
 
@@ -275,9 +276,16 @@ export const fortificationAt = (state: GameState, tile: number, defender: Player
 
 // --- Movement ----------------------------------------------------------------
 
-/** Units travel on any structure (roads, bridges, settlements, buildings, even on mountains) and fortified hexes. */
-export const isTraversable = (_world: World, state: GameState, tile: number) =>
-  !!state.structures[tile] || state.forts[tile] !== undefined;
+/**
+ * Units travel on any structure (roads, bridges, settlements, buildings, even on mountains), fortified hexes, and open
+ * land (plains, desert, forest). Never onto bare mountains, ice or water.
+ */
+export const isTraversable = (world: World, state: GameState, tile: number) =>
+  !!state.structures[tile] || state.forts[tile] !== undefined || isLand(world, tile);
+
+/** A settlement or a bare fortified hex: slow to step into or out of. */
+const isStronghold = (state: GameState, tile: number) =>
+  state.structures[tile]?.kind === 'settlement' || (!state.structures[tile] && state.forts[tile] !== undefined);
 
 /** Full-speed tiles: roads, bridges and buildings. Settlements and bare fortified hexes are "off-road" stops. */
 const isRoadLike = (state: GameState, tile: number) => {
@@ -287,6 +295,13 @@ const isRoadLike = (state: GameState, tile: number) => {
 
 /** A step that starts or ends off road is slower (TIME.offRoadFactor). */
 export const isOffRoadStep = (state: GameState, from: number, to: number) => !isRoadLike(state, from) || !isRoadLike(state, to);
+
+/** How much slower than road speed a step is: ×2 into/out of a settlement or fort, ×1.5 over open land, else ×1. */
+export const stepFactor = (state: GameState, from: number, to: number) => {
+  if (isStronghold(state, from) || isStronghold(state, to)) return TIME.offRoadFactor;
+  if (!isRoadLike(state, from) || !isRoadLike(state, to)) return TIME.openLandFactor;
+  return 1;
+};
 
 export type MoveKind = 'move' | 'attack';
 
@@ -388,8 +403,7 @@ export const incomeSources = (world: World, state: GameState, p: PlayerId) => {
   for (const [tileKey, s] of Object.entries(state.structures)) {
     if (ownerOf(s) !== p) continue;
     if (s.kind === 'settlement') {
-      add('Settlement', ECONOMY.settlementYield);
-      if (s.capital) add('Capital bonus', ECONOMY.capitalBonus);
+      // Settlements make no resources, only villagers.
     } else if (s.kind === 'building' && !s.burned && !s.site) {
       const def = buildingDef(s.building);
       add(def.name, buildingOutput(world, Number(tileKey), s.building));
@@ -411,46 +425,3 @@ export const incomeSources = (world: World, state: GameState, p: PlayerId) => {
 };
 
 export const income = (world: World, state: GameState, p: PlayerId) => incomeSources(world, state, p).total;
-
-
-// --- Victory -----------------------------------------------------------------
-
-export interface VpBreakdown {
-  settlements: number;
-  buildings: number;
-  techs: number;
-  largestArmy: number;
-  total: number;
-}
-
-export const largestArmyHolder = (state: GameState): PlayerId | null => {
-  const counts = [0, 1].map((p) => state.units.filter((u) => u.owner === p).length);
-  if (counts[0] === counts[1]) return null;
-  const leader: PlayerId = counts[0] > counts[1] ? 0 : 1;
-  return counts[leader] >= VICTORY.largestArmy.minUnits ? leader : null;
-};
-
-export const victoryPoints = (state: GameState, p: PlayerId): VpBreakdown => {
-  let settlements = 0;
-  let buildings = 0;
-  for (const s of Object.values(state.structures)) {
-    if (ownerOf(s) !== p) continue;
-    if (s.kind === 'settlement') settlements += VICTORY.perSettlement + (FORTIFICATIONS[s.level - 1].vp ?? 0);
-    if (s.kind === 'building' && !s.burned && !s.site) buildings += buildingDef(s.building).vp ?? 0;
-  }
-  const techs = state.players[p].techs.reduce((sum, t) => sum + (techDef(t).vp ?? 0), 0);
-  const largestArmy = largestArmyHolder(state) === p ? VICTORY.largestArmy.vp : 0;
-  return { settlements, buildings, techs, largestArmy, total: settlements + buildings + techs + largestArmy };
-};
-
-export const resourceTotal = (state: GameState, p: PlayerId) =>
-  RESOURCES.reduce((sum, r) => sum + state.players[p].resources[r], 0);
-
-/** Winner by VP; ties broken by total stockpiled resources; null = draw. */
-export const winner = (state: GameState): PlayerId | null => {
-  const [a, b] = [victoryPoints(state, 0).total, victoryPoints(state, 1).total];
-  if (a !== b) return a > b ? 0 : 1;
-  const [ra, rb] = [resourceTotal(state, 0), resourceTotal(state, 1)];
-  if (ra !== rb) return ra > rb ? 0 : 1;
-  return null;
-};

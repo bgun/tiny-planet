@@ -1,8 +1,9 @@
 import type { Resources } from './types';
 
 export const ECONOMY = {
-  startingResources: { food: 6, wood: 8, ore: 4 } as Resources,
-  startingPopulation: 2,
+  startingResources: { food: 6, wood: 12, ore: 4 } as Resources,
+  /** Capital starts with this many people: one is the starting warrior, the rest free villagers. */
+  startingPopulation: 5,
   startingUnits: ['warrior'] as const,
 
   /** Population cap = floor(food income / foodPerPop). */
@@ -20,12 +21,12 @@ export const ECONOMY = {
   /** Disbanding a building, settlement or unit refunds this share of its cost (rounded up). */
   disbandRefund: 0.5,
 
-  /** Every settlement produces this each production beat regardless of terrain. */
-  settlementYield: { food: 1, wood: 1, ore: 1 } as Resources,
-  /** Extra yield for your capital (the food keeps a new player's population above their starting warrior). */
-  capitalBonus: { food: 2 } as Resources,
+  /** Each settlement feeds this many people by itself (raises the food limit; it isn't a resource). */
+  settlementFeeds: 3,
+  /** The capital feeds this many more, so a new game starts exactly at its food limit. */
+  capitalFeedsExtra: 2,
 
-  roadCost: { wood: 1 } as Resources,
+  roadCost: { wood: 1, ore: 1 } as Resources,
   /** Per shallows tile. Bridges are roads on shallows: built one tile at a time, next to your network. */
   bridgeCost: { wood: 3, ore: 2 } as Resources,
   bridgeRequiresTech: 'engineering',

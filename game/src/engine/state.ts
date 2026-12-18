@@ -26,7 +26,17 @@ export type Structure =
    * `paid` = what was spent on it (for disband refunds). `level` indexes FORTIFICATIONS (1 = plain settlement).
    * `villagers` = free people living here; `growth` = seconds toward the next one.
    */
-  | { kind: 'settlement'; owner: PlayerId; capital: boolean; paid: Resources; level: number; villagers: number; growth: number }
+  | {
+      kind: 'settlement';
+      owner: PlayerId;
+      capital: boolean;
+      paid: Resources;
+      level: number;
+      villagers: number;
+      growth: number;
+      /** A wolf pack (3+) is tearing it down; destroyed after WOLVES.packBurnTime unless troops come. */
+      ravaging?: { since: number };
+    }
   /** A burned building produces nothing and has no worker until restored. */
   | {
       kind: 'building';
@@ -53,6 +63,8 @@ export interface Unit {
   stepTime: number;
   /** Pace of the current order in tiles per minute (the stack's slowest member). */
   speed: number;
+  /** The wolf this unit is chasing (re-routed after every step), if any. */
+  hunting?: number;
 }
 
 /** A villager walking from a settlement to build (or restore) a building. */
@@ -128,12 +140,19 @@ export interface BattleReport {
   captured: string | null;
 }
 
+export type LossCause = 'conquest' | 'wolves';
+export interface GameResult {
+  winner: PlayerId | null;
+  reason: LossCause | 'time';
+}
+
 export interface GameState {
   seed: number;
   n: number;
   /** Seconds since the game started. */
   time: number;
-  maxDays: number;
+  /** Optional time limit in days; null = play until someone wins. */
+  maxDays: number | null;
   /** Production beats paid so far. */
   beats: number;
   /** Sun angle at time 0 (radians), so both capitals start in morning light. */
@@ -160,10 +179,15 @@ export interface GameState {
   /** Latest production beat per player. */
   lastBeat: [BeatReport | null, BeatReport | null];
   status: 'playing' | 'ended';
+  /** How it ended (once status is 'ended'). winner null = draw. */
+  result: GameResult | null;
+  /** How each player most recently lost a settlement (decides whether a loss was conquest or wolves). */
+  lastLoss: [LossCause | null, LossCause | null];
 }
 
 export interface NewGameOptions {
-  maxDays: number;
+  /** Optional time limit in days; null = play until someone wins. */
+  maxDays: number | null;
   players: [{ name: string; isAI: boolean }, { name: string; isAI: boolean }];
 }
 
@@ -226,6 +250,8 @@ export const createInitialState = (world: World, opts: NewGameOptions): GameStat
     nextBattleId: 1,
     lastBeat: [null, null],
     status: 'playing',
+    result: null,
+    lastLoss: [null, null],
   };
 };
 

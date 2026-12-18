@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { act, landPath, rich, runFor, setup } from './testkit';
 import { hexDistances, isWalkable } from './mapgen';
 import { popCap, totalPop } from './population';
+import { income } from './logic';
 import { ECONOMY } from '../rules';
 import type { GameState, Structure } from './state';
 
@@ -27,9 +28,25 @@ const twoTowns = (dist = 6) => {
 };
 
 describe('population lives in settlements', () => {
-  it('grows one villager every ECONOMY.growthSeconds (30 s) while under the food cap, then pauses at the cap', () => {
+  it('starts with 4 villagers, no settlement income, and food for exactly its 5 people from the capital', () => {
     const { world, state } = setup();
+    expect(settlementAt(state, world.starts[0]).villagers).toBe(4);
+    expect(income(world, state, 0)).toEqual({ food: 0, wood: 0, ore: 0 });
+    expect(popCap(world, state, 0)).toBe(5);
+    const s = structuredClone(state);
+    const plains = world.tiles.find((t) => t.terrain === 'plains' && !s.structures[t.id])!;
+    s.structures[plains.id] = { kind: 'building', owner: 0, building: 'farm' };
+    expect(popCap(world, s, 0)).toBe(8);
+  });
+
+  it('grows one villager every ECONOMY.growthSeconds (30 s) while under the food cap, then pauses at the cap', () => {
+    const { world, state: start } = setup();
     const cap = world.starts[0];
+    // A plains farm (+3 food): food for 5 + 3 = 8; warrior + farmer + 5 villagers = 7, so room for one more.
+    const state = structuredClone(start);
+    const plains = world.tiles.find((t) => t.terrain === 'plains' && !state.structures[t.id])!;
+    state.structures[plains.id] = { kind: 'building', owner: 0, building: 'farm' };
+    settlementAt(state, cap).villagers = 5;
     const v0 = settlementAt(state, cap).villagers;
     expect(ECONOMY.growthSeconds).toBe(30);
     expect(totalPop(state, 0)).toBeLessThan(popCap(world, state, 0));
@@ -92,7 +109,7 @@ describe('population lives in settlements', () => {
     const { world, state } = setup();
     const cap = world.starts[0];
     const s = structuredClone(state);
-    settlementAt(s, cap).villagers = 7;
+    settlementAt(s, cap).villagers = 12;
     const before = totalPop(s, 0);
     const after = runFor(world, s, 5 * 60 + 0.05);
     expect(totalPop(after, 0)).toBe(before - 5);

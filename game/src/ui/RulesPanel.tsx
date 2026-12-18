@@ -1,6 +1,6 @@
 // The rulebook, generated from the tables in src/rules/ so it always matches the game.
 import type { ReactNode } from 'react';
-import { BUILDINGS, ECONOMY, FORTIFICATIONS, FORTIFIED_HEX, RESEARCH, RESOURCES, TECHS, TERRAIN, TIME, UNITS, VICTORY, WOLVES, WORLD, type BuildingId, type TerrainId, type TechId, type UnitId } from '../rules';
+import { BUILDINGS, ECONOMY, FORTIFICATIONS, FORTIFIED_HEX, RESEARCH, RESOURCES, TECHS, TERRAIN, TIME, UNITS, WOLVES, WORLD, type BuildingId, type TerrainId, type TechId, type UnitId } from '../rules';
 import { buildingDef, techDef, unitDef, upgradeFor } from '../engine/logic';
 import { mmss } from './clock';
 import { fmt, ICON, ResourceList } from './format';
@@ -39,7 +39,6 @@ const BuildingCard = ({ id }: { id: BuildingId }) => {
     next && `upgrades to ${buildingDef(next).name}`,
     def.maxPerSettlement && `max ${def.maxPerSettlement} per settlement you own`,
     def.researchBonus && `research +${pct(def.researchBonus)}`,
-    def.vp && `+${def.vp} VP`,
   ].filter(Boolean);
 
   return (
@@ -115,49 +114,31 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
     <div className="flex-1 overflow-y-auto px-4 pb-[max(env(safe-area-inset-bottom),1.5rem)]">
       <Section title="Goal">
         <p>
-          Two players build on a tiny hex planet at the same time, in real time. A day lasts {mmss(TIME.dayLength)}; the game
-          lasts the number of days you pick ({TIME.dayOptions.join(', ')}). Most victory points at the end wins; a tie goes to
-          whoever holds more resources.
-        </p>
-      </Section>
-
-      <Section title="Victory points">
-        <p>• {VICTORY.perSettlement} per settlement you hold (captured ones count for the captor)</p>
-        <p>
-          • Buildings:{' '}
-          {buildingIds
-            .map(buildingDef)
-            .filter((b) => b.vp)
-            .map((b) => `${b.name} +${b.vp}`)
-            .join(', ')}
-        </p>
-        <p>
-          • Techs:{' '}
-          {techIds
-            .map(techDef)
-            .filter((t) => t.vp)
-            .map((t) => `${t.name} +${t.vp}`)
-            .join(', ')}
-        </p>
-        <p>
-          • Largest Army: +{VICTORY.largestArmy.vp} for the player with the most units (at least {VICTORY.largestArmy.minUnits}; ties
-          get nothing)
+          Two players build on a tiny hex planet at the same time, in real time. A day lasts {mmss(TIME.dayLength)}. You lose
+          when you have no settlements left: conquered by your rival, or torn down by wolves. If both of you lose your last one,
+          the wolves win. With a time limit, whoever holds more settlements when it runs out wins (then more people).
         </p>
       </Section>
 
       <Section title="Time, day and night">
         <p>
           • The sun circles the equator once a day, so half the planet is always in night. Every {TIME.beat} s (three times a day)
-          every building and settlement produces: that's a harvest.
+          every building produces: that's a harvest. Settlements make no resources, only villagers.
         </p>
         <p>
-          • <b>Wolves</b> 🐺 roam the dark. A new one appears every night, so they add up. They move slowly ({WOLVES.speed} tiles a
-          minute), freeze and vanish in daylight, and come back where they were when night returns.
+          • <b>Wolves</b> 🐺 roam the dark. A new one appears every night, so they add up. They run {WOLVES.speed} tiles a minute
+          (faster than a warrior, slower than a horseman), can climb mountains where troops can't follow, and freeze and vanish in
+          daylight, reappearing where they were when night returns.
         </p>
         <p>
-          • Wolves never enter a hex with troops in it, but they hunt unguarded buildings within {WOLVES.huntRadius} tiles. A wolf
-          that stands on one for {WOLVES.burnTime} s burns it down: it stops producing and its villager dies. Troops arriving drive
-          the wolf off. Settlements are safe behind their walls.
+          • Wolves run from troops within {WOLVES.fleeRadius} tiles and never step onto them. Any unit that catches a wolf kills
+          it: step onto it, or wait where one vanished at dawn and catch it as night falls. Select units, then tap a wolf's tile
+          to <b>hunt</b> it: they follow until they catch it, it reaches a mountain, or day comes.
+        </p>
+        <p>
+          • Wolves hunt unguarded buildings within {WOLVES.huntRadius} tiles: one that stands on a building for {WOLVES.burnTime} s
+          burns it down (no output, its villager dies). A pack of 3 or more can tear down an undefended settlement in{' '}
+          {WOLVES.packBurnTime} s.
         </p>
         <p>• A burned building can be restored by sending a free villager back into it.</p>
       </Section>
@@ -193,8 +174,8 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
           {RESOURCES.map((r) => ICON[r]).join(' ')} Food, wood and ore are stockpiled and paid out at each harvest.
         </p>
         <p>
-          • Each settlement yields <ResourceList value={ECONOMY.settlementYield} sign />; your capital adds{' '}
-          <ResourceList value={ECONOMY.capitalBonus} sign />.
+          • Each settlement feeds {ECONOMY.settlementFeeds} people by itself (your capital {ECONOMY.settlementFeeds + ECONOMY.capitalFeedsExtra});
+          farms feed the rest.
         </p>
         <p>
           • 👥 Villagers live in settlements. Each settlement gains one every {ECONOMY.growthSeconds} s (up to {ECONOMY.maxGrowthBoost}× faster when you have plenty of spare food), as long as your food income can feed
@@ -299,7 +280,6 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
                 <td className="py-1.5">
                   {i === 0 ? 'start' : <ResourceList value={f.cost} />}
                   {f.requiresTech && <span className="text-slate-400"> · {techName(f.requiresTech)}</span>}
-                  {f.vp ? <span className="text-emerald-300"> · +{f.vp} VP</span> : null}
                 </td>
               </tr>
             ))}
@@ -324,7 +304,6 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
             <p key={t}>
               • <b>{def.name}</b> (⏱ {mmss(def.time)}
               {def.requires.length > 0 && `, after ${def.requires.map((r) => techName(r)).join(' + ')}`}): {def.description}
-              {def.vp ? ` +${def.vp} VP.` : ''}
             </p>
           );
         })}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILDINGS, RESOURCES, TECHS, UNITS } from '.';
+import { BUILDINGS, ECONOMY, FORTIFICATIONS, RESOURCES, TECHS, UNITS } from '.';
 import { TIME } from './time';
 
 describe('rule tables', () => {
@@ -20,10 +20,20 @@ describe('rule tables', () => {
     expect(Object.keys(TECHS)).not.toContain('archery');
     expect(Object.keys(TECHS)).not.toContain('bronzeWorking');
     expect(TECHS.pottery.time).toBe(60);
-    expect(TECHS.philosophy.time).toBe(1200);
-    expect(Object.values(TECHS).reduce((t, d) => t + d.time, 0)).toBe(4080);
   });
   it('has 3-minute days', () => {
     expect(TIME.dayLength).toBe(180);
+  });
+
+  it('has no points: no monument, mathematics, philosophy or vp fields', () => {
+    expect('monument' in BUILDINGS).toBe(false);
+    expect('mathematics' in TECHS).toBe(false);
+    expect('philosophy' in TECHS).toBe(false);
+    for (const def of [...Object.values(BUILDINGS), ...Object.values(TECHS), ...FORTIFICATIONS]) expect('vp' in def).toBe(false);
+  });
+  it('makes roads cost ore and settlements feed 3', () => {
+    expect(ECONOMY.roadCost).toEqual({ wood: 1, ore: 1 });
+    expect(ECONOMY.settlementFeeds).toBe(3);
+    expect(ECONOMY.startingPopulation).toBe(5);
   });
 });

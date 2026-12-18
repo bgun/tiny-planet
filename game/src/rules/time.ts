@@ -7,20 +7,26 @@ export const TIME = {
   dayLength: 180,
   /** Buildings produce and the economy pays out every this many seconds. */
   beat: 60,
-  /** Default game length in days, and the menu choices. */
-  defaultDays: 10,
-  dayOptions: [6, 8, 10, 12],
+  /** Default game length in days (null = no limit: play until someone wins), and the menu choices. */
+  defaultDays: null as number | null,
+  dayOptions: [null, 10, 15, 20] as (number | null)[],
   /** The AI thinks every this many seconds. */
   aiInterval: 4,
   /** Steps starting or ending off road (a settlement or fortified hex) take this many times as long. */
   offRoadFactor: 2,
+  /** Steps on or off open land (no road) take this many times as long. */
+  openLandFactor: 1.5,
   /** A tile is dark when the sun is more than this many degrees from overhead. */
   nightAngle: 95,
 };
 
 export const WOLVES = {
-  /** Tiles per minute. */
-  speed: 3,
+  /** Tiles per minute, on any ground they can cross (warriors manage 4 on open land, horsemen 8). */
+  speed: 7,
+  /** Wolves run from any unit within this many tiles. */
+  fleeRadius: 2,
+  /** Seconds 3+ wolves must stand on an undefended settlement to destroy it. */
+  packBurnTime: 20,
   /** A wolf hunts buildings within this many tiles; otherwise it wanders. */
   huntRadius: 6,
   /** Wolves keep this many tiles away from troops (0 = they just won't enter a tile with troops). */

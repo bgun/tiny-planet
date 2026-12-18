@@ -57,7 +57,6 @@ export const BUILDINGS = {
     produces: {},
     researchBonus: 0.25,
     requiresTech: 'writing',
-    vp: 1,
   },
   stables: {
     maxPerSettlement: 1,
@@ -66,15 +65,6 @@ export const BUILDINGS = {
     model: 'barracks',
     cost: { wood: 6, ore: 4 },
     produces: {},
-  },
-  monument: {
-    maxPerSettlement: 1,
-    name: 'Monument',
-    description: 'Worth victory points.',
-    cost: { ore: 20 },
-    produces: {},
-    requiresTech: 'masonry',
-    vp: 2,
   },
 } satisfies Record<string, BuildingDef>;
 

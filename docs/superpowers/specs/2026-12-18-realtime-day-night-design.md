@@ -1,6 +1,7 @@
 # Real-time day/night with wolves — design
 
-Date: 2026-12-18 · Status: approved
+Date: 2026-12-18 · Status: approved · Amended by `2026-12-18-wolves-hunting-endgame-design.md` (hunting, elimination
+endgame, no points, settlements produce only villagers); that doc wins where they differ.
 
 ## Intent
 

@@ -86,7 +86,12 @@ const freeVillagers = (s: GameState, p: PlayerId) => settlementsOf(s, p).reduce(
 
 /** The old "turn" clock, in production beats, for pacing decisions. */
 const beatsNow = (s: GameState) => s.time / TIME.beat;
-const beatsTotal = (s: GameState) => (s.maxDays * TIME.dayLength) / TIME.beat;
+/** Game length in beats (a no-limit game is paced like a 10-day one). */
+const beatsTotal = (s: GameState) => ((s.maxDays ?? 10) * TIME.dayLength) / TIME.beat;
+
+/** A building that would start a resource we earn nothing of yet is worth a lot more. */
+const firstOfItsKind = (out: Record<Resource, number>, inc: Record<Resource, number>) =>
+  RESOURCES.reduce((bonus, r) => bonus + (out[r] > 0 && inc[r] <= 0 ? 6 : 0), 0);
 
 const scoreBuilding = (
   world: World,
@@ -99,13 +104,12 @@ const scoreBuilding = (
 ) => {
   const def = buildingDef(b);
   const out = buildingOutput(world, tile, b);
-  let score = needWorth(s, p, out) * 2.5;
+  let score = needWorth(s, p, out) * 2.5 + firstOfItsKind(out, inc);
   // Every building employs someone; food is what grows population. Score the net effect on people.
   const netPeople = out.food / ECONOMY.foodPerPop - 1;
   score += netPeople * (free <= 2 ? 3 : 1);
   // Don't keep stacking a resource we already hoard.
   for (const r of RESOURCES) score += (def.modifiers?.[r] ?? 0) * inc[r] * VALUE[r] * 2;
-  score += (def.vp ?? 0) * 3;
   const owned = Object.values(s.structures).filter((st) => st.kind === 'building' && st.owner === p && st.building === b).length;
   if (b === 'stables') score += owned === 0 && beatsNow(s) > 8 && hasTech(s, p, 'horsebackRiding') ? 4 : -10;
   score += (def.researchBonus ?? 0) * 12;
@@ -124,7 +128,7 @@ const chooseResearch = (s: GameState, p: PlayerId, needBridges: boolean): TechId
     const toward = open.find((t) => t === ECONOMY.bridgeRequiresTech || techDef(ECONOMY.bridgeRequiresTech as TechId).requires.includes(t));
     if (toward) return toward;
   }
-  const cost = (t: TechId) => techDef(t).time / 30 - (techDef(t).vp ?? 0) * 5;
+  const cost = (t: TechId) => techDef(t).time / 30;
   return open.sort((a, b) => cost(a) - cost(b))[0] ?? null;
 };
 
@@ -253,7 +257,8 @@ const pickEconomyAction = (
   const enemyUnits = s.units.length - myUnits;
   // Troops fight the other player and guard against wolves at night.
   const desiredArmy = Math.min(enemyUnits + 2, Math.floor(beatsNow(s) / 5) + 1) + Math.min(2, s.wolves.length);
-  if (myUnits < desiredArmy) {
+  // No wood coming in: wood is the bottleneck for everything, so don't spend on troops yet.
+  if (myUnits < desiredArmy && (inc.wood > 0 || enemyUnits > myUnits)) {
     for (const tile of settlementTiles(s, p)) {
       const unit = bestTrainable(s, p, tile);
       if (!unit) continue;
@@ -338,6 +343,22 @@ const tryApply = (world: World, s: GameState, p: PlayerId, action: Action) => {
   }
 };
 
+/** A visible wolf worth chasing with this stack, if any. */
+const huntTarget = (world: World, s: GameState, p: PlayerId, stack: Unit[]): number | null => {
+  const fast = stack.every((u) => u.type === 'horseman');
+  const here = hexDistances(world.tiles, stack[0].tile, fast ? 6 : 2);
+  const ours = (t: number) =>
+    world.tiles[t].neighbors.concat(t).some((n) => {
+      const st = s.structures[n];
+      return st?.kind === 'building' && st.owner === p;
+    });
+  const wolf = s.wolves
+    .filter((w) => here.has(w.tile) && isDark(world.tiles[w.tile], s.time, s.sunPhase))
+    .filter((w) => !fast || ours(w.tile) || here.get(w.tile)! <= 2)
+    .sort((a, b) => here.get(a.tile)! - here.get(b.tile)!)[0];
+  return wolf ? wolf.id : null;
+};
+
 const send = (world: World, s: GameState, p: PlayerId, units: Unit[], to: number) =>
   tryApply(world, s, p, { type: 'move', unitIds: units.map((u) => u.id), to });
 
@@ -399,6 +420,12 @@ const moveUnits = (world: World, state: GameState, p: PlayerId): GameState => {
       stack = stack.slice(1);
       if (!stack.length) continue;
     }
+    // Hunt: horsemen chase visible wolves near our buildings; anyone chases a wolf right next to them.
+    const prey = huntTarget(world, s, p, stack);
+    if (prey !== null) {
+      s = tryApply(world, s, p, { type: 'hunt', unitIds: stack.map((u) => u.id), wolfId: prey }) ?? s;
+      continue;
+    }
     // Already guarding a building at night: stay.
     if (st?.kind === 'building' && st.owner === p && isDark(world.tiles[tile], s.time, s.sunPhase) && s.wolves.length) continue;
 
@@ -447,6 +474,7 @@ const disbandIfStuck = (world: World, s: GameState, p: PlayerId): GameState => {
 /** One AI think for player `p`: research, a few economy actions, troop orders. Returns the new state. */
 export const runAi = (world: World, state: GameState, p: PlayerId): GameState => {
   let s = state;
+  if (s.status !== 'playing') return s;
   if (!settlementsOf(s, p).length && !s.units.some((u) => u.owner === p)) return s;
   const enemyCapital = settlementTiles(s).find((t) => ownerOf(s.structures[t]) !== p) ?? world.starts[p === 0 ? 1 : 0];
   const enemyDist = walkDistances(world.tiles, enemyCapital);
