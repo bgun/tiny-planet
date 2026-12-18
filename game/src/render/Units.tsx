@@ -20,8 +20,10 @@ const SPOTS: [number, number][] = [
 /** Blender units → world: models are ~1 unit tall; a unit stands about half a tile tall. */
 const UNIT_SCALE = 1.1;
 const SELECTED_SCALE = 1.35;
-/** Torches are held about this high (tile sizes). */
-const TORCH_HEIGHT = 0.45;
+/** Villagers on their way to build are drawn smaller than troops, in a paler team color. */
+const VILLAGER_SCALE = 0.7;
+/** Torchlight sits this high above a unit (tile sizes), above the treetops so forests don't hide it. */
+const TORCH_HEIGHT = 1.6;
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 /** A unit's position: on its tile, or part-way to the next one while walking. */
@@ -77,6 +79,22 @@ export const Units = ({
         addPlacement(out, u.type, { matrix: new THREE.Matrix4().compose(pos, rot, new THREE.Vector3(scale, scale, scale)), team });
         torches.push(pos.clone().addScaledVector(up, s * TORCH_HEIGHT));
       });
+    }
+    // Villagers walking out to build: small figures in team colors (no torches; they don't scare wolves).
+    for (const w of state.workers) {
+      const tile = world.tiles[w.tile];
+      const s = tileSize(tile);
+      const up = new THREE.Vector3(...tile.center);
+      const from = tileTop(tile);
+      const to = w.path.length ? tileTop(world.tiles[w.path[0]]) : from;
+      const pos = from.clone().lerp(to, Math.min(1, w.progress));
+      const fwd = to.clone().sub(from).projectOnPlane(up);
+      if (fwd.lengthSq() < 1e-8) fwd.set(1, 0, 0).projectOnPlane(up);
+      fwd.normalize();
+      const rot = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(up, fwd), up, fwd));
+      const scale = s * UNIT_SCALE * VILLAGER_SCALE;
+      const team = new THREE.Color(state.players[w.owner].color).lerp(new THREE.Color('#f5e6c8'), 0.55);
+      addPlacement(out, 'warrior', { matrix: new THREE.Matrix4().compose(pos, rot, new THREE.Vector3(scale, scale, scale)), team });
     }
     torchStore.positions = torches;
     return out;

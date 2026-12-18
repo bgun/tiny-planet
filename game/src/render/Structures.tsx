@@ -3,10 +3,15 @@ import * as THREE from 'three';
 import { useThree } from '@react-three/fiber';
 import type { World } from '../engine/mapgen';
 import type { GameState, Structure } from '../engine/state';
-import { FORTIFICATIONS, TERRAIN } from '../rules';
+import { ECONOMY, FORTIFICATIONS, TERRAIN } from '../rules';
 import { buildingDef } from '../engine/logic';
 import { PLANET_RADIUS, tileHash, tileQuaternion, tileRadius, tileSize, tileTop } from './geometry';
 import { addPlacement, BURNED, ModelGroups, type Placement } from './Models';
+import { torchStore } from './torchStore';
+import { withTorchlight } from './torchlight';
+
+/** Roads and bridges take torchlight like everything else. */
+const roadMaterial = withTorchlight(new THREE.MeshStandardMaterial({ roughness: 0.95 }), 'road');
 
 const ROAD_LIFT = 0.012;
 /** Bridge decks sit a little above land height, so they read as raised spans over the water. */
@@ -102,9 +107,14 @@ const RoadNetwork = ({ world, state }: { world: World; state: GameState }) => {
 
   if (!segments.length) return null;
   return (
-    <instancedMesh key={segments.length} ref={ref} args={[roadBox, undefined, segments.length]} raycast={() => null} castShadow receiveShadow>
-      <meshStandardMaterial roughness={0.95} />
-    </instancedMesh>
+    <instancedMesh
+      key={segments.length}
+      ref={ref}
+      args={[roadBox, roadMaterial, segments.length]}
+      raycast={() => null}
+      castShadow
+      receiveShadow
+    />
   );
 };
 
@@ -176,14 +186,23 @@ const StructureModels = ({ world, state }: { world: World; state: GameState }) =
         const team = new THREE.Color(state.players[st.owner].color);
         // On mountains, tuck the building beside the peak.
         const mountain = world.tiles[tile].terrain === 'mountain';
+        // A building site grows from a small frame to full size while its villager works on it.
+        const grow = st.site ? (st.site.arrived ? 0.45 + 0.55 * (1 - st.site.left / ECONOMY.buildSeconds) : 0.4) : 1;
         const matrix = mountain
-          ? placeOnTile(world, tile, MOUNTAIN_BUILDING_SCALE, new THREE.Vector3(-0.45, 0, 0.45))
-          : placeOnTile(world, tile, BUILDING_SCALE);
+          ? placeOnTile(world, tile, MOUNTAIN_BUILDING_SCALE * grow, new THREE.Vector3(-0.45, 0, 0.45))
+          : placeOnTile(world, tile, BUILDING_SCALE * grow);
         const model = buildingDef(st.building).model ?? st.building;
         // Burned buildings use a blackened copy of the model.
         addPlacement(out, st.burned ? `${model}${BURNED}` : model, { matrix, team });
       }
     }
+    // Every standing building and settlement glows a little at night (burned ones are dark).
+    torchStore.lamps = Object.entries(state.structures)
+      .filter(([, st]) => st.kind === 'settlement' || (st.kind === 'building' && !st.burned && !st.site))
+      .map(([key]) => {
+        const t = world.tiles[Number(key)];
+        return tileTop(t).addScaledVector(new THREE.Vector3(...t.center), tileSize(t) * 0.6);
+      });
     const walls = wallPlacements(world, state);
     if (walls.length) out.set('wall', walls);
     return out;

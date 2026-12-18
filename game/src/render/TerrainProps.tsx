@@ -2,7 +2,9 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useThree } from '@react-three/fiber';
 import type { World } from '../engine/mapgen';
+import type { GameState } from '../engine/state';
 import { TERRAIN } from '../rules';
+import { withTorchlight } from './torchlight';
 import { tileHash, tileQuaternion, tileSize, tileTop } from './geometry';
 
 interface Instance {
@@ -27,7 +29,8 @@ const place = (tile: World['tiles'][number], dx: number, dz: number, scale: THRE
   return new THREE.Matrix4().compose(pos, rot, scale);
 };
 
-const buildInstances = (world: World) => {
+/** `cleared`: tiles whose trees were cut down to make room for a building or settlement. */
+export const buildInstances = (world: World, cleared: ReadonlySet<number> = new Set()) => {
   const trees: Instance[] = [];
   const peaks: Instance[] = [];
   const caps: Instance[] = [];
@@ -36,6 +39,7 @@ const buildInstances = (world: World) => {
     const props = TERRAIN[tile.terrain].props;
     const size = tileSize(tile);
     if (props === 'trees') {
+      if (cleared.has(tile.id)) continue;
       const count = 3 + Math.floor(tileHash(tile.id, 1) * 3);
       for (let i = 0; i < count; i++) {
         const [dx, dz] = TREE_SPOTS[i];
@@ -87,16 +91,36 @@ const Instanced = ({ geometry, items, roughness = 0.9 }: { geometry: THREE.Buffe
     mesh.computeBoundingSphere();
     invalidate();
   }, [items, invalidate]);
+  const material = useMemo(
+    () => withTorchlight(new THREE.MeshStandardMaterial({ flatShading: true, roughness }), `props-${roughness}`),
+    [roughness],
+  );
   if (!items.length) return null;
   return (
-    <instancedMesh ref={ref} args={[geometry, undefined, items.length]} raycast={() => null} castShadow receiveShadow>
-      <meshStandardMaterial flatShading roughness={roughness} />
-    </instancedMesh>
+    <instancedMesh
+      ref={ref}
+      args={[geometry, material, items.length]}
+      raycast={() => null}
+      castShadow
+      receiveShadow
+    />
   );
 };
 
-export const TerrainProps = ({ world }: { world: World }) => {
-  const { trees, peaks, caps, bigCaps } = useMemo(() => buildInstances(world), [world]);
+/** Tiles whose trees are cleared (buildings and settlements), as a stable string key. */
+export const clearedTilesKey = (state: GameState) =>
+  Object.entries(state.structures)
+    .filter(([, s]) => s.kind === 'building' || s.kind === 'settlement')
+    .map(([t]) => t)
+    .join(',');
+
+export const TerrainProps = ({ world, state }: { world: World; state: GameState }) => {
+  // Trees make way for buildings and settlements (roads keep theirs). Only rebuilt when that set of tiles changes.
+  const clearedKey = clearedTilesKey(state);
+  const { trees, peaks, caps, bigCaps } = useMemo(
+    () => buildInstances(world, new Set(clearedKey ? clearedKey.split(',').map(Number) : [])),
+    [world, clearedKey],
+  );
   return (
     <group>
       <Instanced key={`t${trees.length}`} geometry={treeGeometry} items={trees} />

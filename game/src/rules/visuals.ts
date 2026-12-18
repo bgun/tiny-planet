@@ -64,11 +64,10 @@ export const VISUALS = {
 export const TORCHES = {
   /** Unit torches lighting the ground (shader lights). */
   max: 48,
-  /** Torches nearest the screen center that also cast real shadows, when zoomed in (fewer on phones). */
-  shadows: 4,
-  shadowsTouch: 2,
-  /** Torch shadows only when the camera is closer than this × planet radius. */
-  shadowZoom: 2.2,
-  /** How far torchlight reaches, in tile sizes. */
-  radius: 1.6,
+  /** How far torchlight reaches, in tile sizes (from the torch, which is held high above the unit). */
+  radius: 2.4,
+  /** Buildings and settlements glow too (dimmer, shorter reach); purely visual, only units ward off wolves. */
+  lampMax: 32,
+  lampRadius: 1.4,
+  lampStrength: 0.55,
 };

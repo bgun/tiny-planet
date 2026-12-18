@@ -1,24 +1,25 @@
-import { useEffect, useRef } from "react";
-import * as THREE from "three";
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { OrbitControls, Stars } from "@react-three/drei";
-import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
-import type { World } from "../engine/mapgen";
-import type { GameState } from "../engine/state";
-import { Planet } from "./Planet";
-import { TerrainProps } from "./TerrainProps";
-import { Clouds } from "./Clouds";
-import { Structures } from "./Structures";
-import { Units } from "./Units";
-import { Puffs } from "./Puffs";
-import { Highlights, type TileMark } from "./Highlights";
-import { Sun } from "./Sun";
-import { Torches } from "./Torches";
-import { Wolves } from "./Wolves";
-import { Fire } from "./Fire";
-import { SettlementLabels } from "./SettlementLabels";
-import { cameraStore } from "./cameraStore";
-import { PLANET_RADIUS } from "./geometry";
+import { useEffect, useMemo, useRef } from 'react';
+import * as THREE from 'three';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { OrbitControls, Stars } from '@react-three/drei';
+import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
+import type { World } from '../engine/mapgen';
+import type { GameState } from '../engine/state';
+import { Planet } from './Planet';
+import { TerrainProps } from './TerrainProps';
+import { Clouds } from './Clouds';
+import { Structures } from './Structures';
+import { Units } from './Units';
+import { Puffs } from './Puffs';
+import { Highlights, type TileMark } from './Highlights';
+import { Sun } from './Sun';
+import { Torchlight } from './Torches';
+import { TorchShadows } from './TorchShadows';
+import { Wolves } from './Wolves';
+import { Fire } from './Fire';
+import { SettlementLabels } from './SettlementLabels';
+import { cameraStore } from './cameraStore';
+import { PLANET_RADIUS } from './geometry';
 
 const MIN_DIST = PLANET_RADIUS * 1.22;
 const MAX_DIST = PLANET_RADIUS * 6;
@@ -30,16 +31,26 @@ export interface FocusRequest {
   nonce: number;
 }
 
-const CameraRig = ({
-  world,
-  focus,
-}: {
-  world: World;
-  focus: FocusRequest | null;
-}) => {
+/** Camera tilt (degrees from straight down) when fully zoomed in; it eases back to straight down when zoomed out. */
+const MAX_TILT = 38;
+/** Fully straight down from this distance out. */
+const FLAT_DIST = PLANET_RADIUS * 3.2;
+
+/**
+ * OrbitControls drive an invisible "orbit" camera straight above a point on the planet. Each frame the real camera
+ * copies it, then swings back and tilts to look at that same point at an angle (more when zoomed in), so the view
+ * feels 3D while swiping still orbits as before. Taps use the real camera, so picking matches what you see.
+ */
+const CameraRig = ({ world, focus }: { world: World; focus: FocusRequest | null }) => {
   const controls = useRef<OrbitControlsImpl>(null);
   const camera = useThree((s) => s.camera);
   const invalidate = useThree((s) => s.invalidate);
+  const orbit = useMemo(() => {
+    const cam = new THREE.PerspectiveCamera();
+    cam.position.copy(camera.position);
+    cam.lookAt(0, 0, 0);
+    return cam;
+  }, [camera]);
   const anim = useRef<{
     from: THREE.Vector3;
     to: THREE.Vector3;
@@ -49,51 +60,63 @@ const CameraRig = ({
   useEffect(() => {
     if (!focus) return;
     const dir = new THREE.Vector3(...world.tiles[focus.tile].center);
-    const dist = camera.position.length();
+    const dist = orbit.position.length();
     anim.current = {
-      from: camera.position.clone(),
+      from: orbit.position.clone(),
       to: dir.multiplyScalar(dist),
       t: 0,
     };
     invalidate();
-  }, [focus, world, camera, invalidate]);
+  }, [focus, world, orbit, invalidate]);
+
+  const scratch = useMemo(
+    () => ({ up: new THREE.Vector3(), north: new THREE.Vector3(), focus: new THREE.Vector3(), screenUp: new THREE.Vector3() }),
+    [],
+  );
 
   useFrame((_, delta) => {
     const a = anim.current;
-    if (!a) return;
-    a.t = Math.min(1, a.t + delta * 2.2);
-    const k = 1 - (1 - a.t) ** 3;
-    const len = THREE.MathUtils.lerp(a.from.length(), a.to.length(), k);
-    camera.position.copy(
-      a.from
-        .clone()
-        .normalize()
-        .lerp(a.to.clone().normalize(), k)
-        .normalize()
-        .multiplyScalar(len),
-    );
-    camera.lookAt(0, 0, 0);
-    controls.current?.update();
-    if (a.t >= 1) anim.current = null;
-    invalidate();
+    if (a) {
+      a.t = Math.min(1, a.t + delta * 2.2);
+      const k = 1 - (1 - a.t) ** 3;
+      const len = THREE.MathUtils.lerp(a.from.length(), a.to.length(), k);
+      orbit.position.copy(a.from.clone().normalize().lerp(a.to.clone().normalize(), k).normalize().multiplyScalar(len));
+      orbit.lookAt(0, 0, 0);
+      controls.current?.update();
+      if (a.t >= 1) anim.current = null;
+      invalidate();
+    }
+
+    // Place the real camera: behind and above the orbit camera's focus point, tilted toward it.
+    const { up, north, focus: target, screenUp } = scratch;
+    const dist = orbit.position.length();
+    const height = dist - PLANET_RADIUS;
+    const tilt = THREE.MathUtils.degToRad(MAX_TILT) * (1 - THREE.MathUtils.smoothstep(dist, MIN_DIST, FLAT_DIST));
+    up.copy(orbit.position).normalize();
+    screenUp.set(0, 1, 0).applyQuaternion(orbit.quaternion);
+    north.copy(screenUp).projectOnPlane(up).normalize();
+    target.copy(up).multiplyScalar(PLANET_RADIUS);
+    camera.position
+      .copy(target)
+      .addScaledVector(up, height * Math.cos(tilt))
+      .addScaledVector(north, -height * Math.sin(tilt));
+    camera.up.copy(screenUp);
+    camera.lookAt(target);
   });
 
   // Rotate slower when zoomed in so a swipe moves roughly the same distance on the surface.
   const onChange = () => {
     const c = controls.current;
     if (!c) return;
-    const height = camera.position.length() - PLANET_RADIUS;
-    c.rotateSpeed = THREE.MathUtils.clamp(
-      height / (PLANET_RADIUS * 2),
-      0.06,
-      0.9,
-    );
+    const height = orbit.position.length() - PLANET_RADIUS;
+    c.rotateSpeed = THREE.MathUtils.clamp(height / (PLANET_RADIUS * 2), 0.06, 0.9);
+    invalidate();
   };
 
   return (
     <OrbitControls
       ref={controls}
-      makeDefault
+      camera={orbit}
       enablePan={false}
       enableDamping
       dampingFactor={0.12}
@@ -127,47 +150,29 @@ const CameraSpy = () => {
   return null;
 };
 
-export const Scene = ({
-  world,
-  state,
-  selected,
-  selectedUnits,
-  me,
-  marks,
-  focus,
-  onTileTap,
-}: SceneProps) => (
+export const Scene = ({ world, state, selected, selectedUnits, me, marks, focus, onTileTap }: SceneProps) => (
   <div className="absolute inset-0">
     <Canvas
       frameloop="demand"
       dpr={[1, 2]}
       camera={{ position: [0, 0, START_DIST], fov: 50, near: 0.1, far: 200 }}
-      gl={{ antialias: true, powerPreference: "high-performance" }}
+      gl={{ antialias: true, powerPreference: 'high-performance' }}
       shadows
-      style={{ touchAction: "none" }}
+      style={{ touchAction: 'none' }}
     >
-      <color attach="background" args={["#05070d"]} />
+      <color attach="background" args={['#05070d']} />
       <Stars radius={80} depth={40} count={1500} factor={3} fade />
       {/* Faint blue moonlight so the night side stays readable; the sun does the real lighting. */}
-      <hemisphereLight args={["#8fb2ff", "#1a1a2a", 0.3]} />
-      <ambientLight color="#6f86c9" intensity={0.08} />
+      <hemisphereLight args={['#8fb2ff', '#232338', 0.6]} />
+      <ambientLight color="#7f93cf" intensity={0.16} />
       <Sun time={state.time} phase={state.sunPhase} />
       <CameraRig world={world} focus={focus} />
-      <Planet
-        world={world}
-        time={state.time}
-        phase={state.sunPhase}
-        onTileTap={onTileTap}
-      />
-      <TerrainProps world={world} />
+      <Planet world={world} onTileTap={onTileTap} />
+      <TerrainProps world={world} state={state} />
       <Structures world={world} state={state} />
-      <Units
-        world={world}
-        state={state}
-        selectedUnits={selectedUnits}
-        me={me}
-      />
-      <Torches />
+      <Units world={world} state={state} selectedUnits={selectedUnits} me={me} />
+      <Torchlight world={world} time={state.time} phase={state.sunPhase} />
+      <TorchShadows world={world} state={state} />
       <Wolves world={world} state={state} />
       <Fire world={world} state={state} />
       <CameraSpy />

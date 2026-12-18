@@ -4,6 +4,7 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useThree } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
+import { withTorchlight } from './torchlight';
 
 const modelUrl = (name: string) => `${import.meta.env.BASE_URL}models/${name}.glb`;
 
@@ -103,7 +104,7 @@ export const ModelInstances = ({ name, placements, burned = false }: { name: str
       if (team) material.color.set('#ffffff');
       if (burned) material.color.lerp(BURNED_COLOR, 0.85);
       material.roughness = 0.9;
-      out.push({ geometry, material, team });
+      out.push({ geometry, material: withTorchlight(material, 'model'), team });
     });
     return out;
   }, [gltf, burned]);

@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import type { World } from '../engine/mapgen';
 import type { GameState } from '../engine/state';
-import { TIME } from '../rules';
+import { ECONOMY } from '../rules';
 import { cameraStore } from './cameraStore';
 import { tileSize, tileTop } from './geometry';
 
@@ -39,7 +39,7 @@ export const SettlementLabels = ({ world, state }: { world: World; state: GameSt
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden">
       {towns.map(({ tile, s }) => {
-        const full = s.growth >= TIME.beat - 0.05;
+        const full = s.growth >= ECONOMY.growthSeconds - 0.05;
         return (
           <div
             key={tile}
@@ -49,7 +49,7 @@ export const SettlementLabels = ({ world, state }: { world: World; state: GameSt
             }}
             className="absolute left-0 top-0 hidden items-center gap-1 whitespace-nowrap rounded-full bg-slate-950/75 py-0.5 pl-0.5 pr-2 text-xs font-semibold text-white shadow"
           >
-            <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden>
+            <svg viewBox="0 0 22 22" aria-hidden className="h-[1.375rem] w-[1.375rem]">
               <circle cx="11" cy="11" r="9" fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="3" />
               <circle
                 cx="11"
@@ -59,7 +59,7 @@ export const SettlementLabels = ({ world, state }: { world: World; state: GameSt
                 stroke={full ? '#fbbf24' : state.players[s.owner].color}
                 strokeWidth="3"
                 strokeDasharray={RING}
-                strokeDashoffset={RING * (1 - Math.min(1, s.growth / TIME.beat))}
+                strokeDashoffset={RING * (1 - Math.min(1, s.growth / ECONOMY.growthSeconds))}
                 transform="rotate(-90 11 11)"
               />
             </svg>

@@ -1,13 +1,11 @@
-import { useMemo, useRef } from 'react';
+import { useMemo } from 'react';
 import * as THREE from 'three';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import type { World } from '../engine/mapgen';
-import { GRASS, TORCHES, WATER } from '../rules';
-import { sunDirection } from '../engine/sun';
-import { renderTime } from './clock';
-import { torchStore } from './torchStore';
+import { GRASS, WATER } from '../rules';
+import { withTorchlight } from './torchlight';
 import { useTicker } from './useTicker';
-import { buildPlanetGeometry, PLANET_RADIUS, SURFACE, tileSize, WATER_LEVEL } from './geometry';
+import { buildPlanetGeometry, PLANET_RADIUS, SURFACE, WATER_LEVEL } from './geometry';
 
 /** Pixels the pointer may travel and still count as a tap (vs a rotate swipe). */
 const TAP_SLOP = 8;
@@ -36,54 +34,23 @@ float tpRipple(vec3 p, float t) {
 }
 `;
 
-interface GroundUniforms {
-  uTime: { value: number };
-  uSunDir: { value: THREE.Vector3 };
-  uTorches: { value: THREE.Vector3[] };
-  uTorchCount: { value: number };
-  uTorchRadius: { value: number };
-}
-
-const makeGroundUniforms = (time: { value: number }): GroundUniforms => ({
-  uTime: time,
-  uSunDir: { value: new THREE.Vector3(1, 0, 0) },
-  uTorches: { value: Array.from({ length: TORCHES.max }, () => new THREE.Vector3()) },
-  uTorchCount: { value: 0 },
-  uTorchRadius: { value: 0.5 },
-});
-
 /**
  * Planet ground: vertex colors plus a grassy texture on plains, drifting light on the sea floor, and warm torchlight
  * around units on the night side.
  */
-const makeGroundMaterial = (uniforms: GroundUniforms) => {
+const makeGroundMaterial = (time: { value: number }) => {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+    shader.uniforms.uTime = time;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float surface;\nvarying float vSurface;\nvarying vec3 vPos;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurface = surface;\nvPos = position;');
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        `#include <common>\nuniform float uTime;\nuniform vec3 uSunDir;\nuniform vec3 uTorches[${TORCHES.max}];\nuniform int uTorchCount;\nuniform float uTorchRadius;\nvarying float vSurface;\nvarying vec3 vPos;\n${NOISE_GLSL}`,
+        `#include <common>\nuniform float uTime;\nvarying float vSurface;\nvarying vec3 vPos;\n${NOISE_GLSL}`,
       )
-      .replace(
-        '#include <emissivemap_fragment>',
-        /* glsl */ `#include <emissivemap_fragment>
-        {
-          float torch = 0.0;
-          for (int i = 0; i < ${TORCHES.max}; i++) {
-            if (i >= uTorchCount) break;
-            float k = 1.0 - smoothstep(0.0, uTorchRadius, distance(vPos, uTorches[i]));
-            torch += k * k;
-          }
-          float night = 1.0 - smoothstep(-0.12, 0.2, dot(normalize(vPos), uSunDir));
-          float flicker = 0.92 + 0.08 * sin(uTime * 13.0 + vPos.x * 9.0) * sin(uTime * 7.3 + vPos.z * 7.0);
-          // Warm light: partly the lit surface's own color, partly plain firelight (so grass doesn't glow green).
-          totalEmissiveRadiance += vec3(1.0, 0.6, 0.28) * min(torch, 1.3) * night * flicker * (0.22 + diffuseColor.rgb * 0.9);
-        }`,
-      )
+
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
@@ -104,8 +71,8 @@ const makeGroundMaterial = (uniforms: GroundUniforms) => {
         }`,
       );
   };
-  material.customProgramCacheKey = () => 'tp-ground-torch';
-  return material;
+  material.customProgramCacheKey = () => 'tp-ground';
+  return withTorchlight(material, 'ground');
 };
 
 /** Translucent sea surface with ripples that run continuously across all water tiles. */
@@ -151,35 +118,14 @@ const makeWaterMaterial = (time: { value: number }) => {
   return material;
 };
 
-export const Planet = ({
-  world,
-  time: gameTime,
-  phase,
-  onTileTap,
-}: {
-  world: World;
-  time: number;
-  phase: number;
-  onTileTap: (tile: number) => void;
-}) => {
+export const Planet = ({ world, onTileTap }: { world: World; onTileTap: (tile: number) => void }) => {
   const { geometry, faceToTile } = useMemo(() => buildPlanetGeometry(world), [world]);
   const time = useMemo(() => ({ value: 0 }), []);
-  const uniforms = useMemo(() => makeGroundUniforms(time), [time]);
-  const ground = useMemo(() => makeGroundMaterial(uniforms), [uniforms]);
-  const latest = useRef({ gameTime, phase });
-  latest.current = { gameTime, phase };
-  const tileWorld = useMemo(() => tileSize(world.tiles[0]), [world]);
+  const ground = useMemo(() => makeGroundMaterial(time), [time]);
   const water = useMemo(() => makeWaterMaterial(time), [time]);
   useTicker();
-  useFrame(({ clock, camera }) => {
+  useFrame(({ clock }) => {
     time.value = clock.elapsedTime;
-    uniforms.uSunDir.value.fromArray(sunDirection(renderTime(latest.current.gameTime), latest.current.phase));
-    uniforms.uTorchRadius.value = tileWorld * TORCHES.radius;
-    // Nearest torches to the camera, if there are more than the shader takes.
-    const all = torchStore.positions;
-    const list = all.length <= TORCHES.max ? all : [...all].sort((a, b) => a.distanceToSquared(camera.position) - b.distanceToSquared(camera.position)).slice(0, TORCHES.max);
-    list.forEach((p, i) => uniforms.uTorches.value[i].copy(p));
-    uniforms.uTorchCount.value = list.length;
   });
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
