@@ -7,6 +7,7 @@ import { sunHeight } from '../engine/sun';
 import type { GameState, Unit } from '../engine/state';
 import { tileQuaternion, tileSize, tileTop } from './geometry';
 import { unitPosition } from './Units';
+import { wallTorches } from './Walls';
 
 /** Sun height (dot with the surface normal) at which torches are lit in the evening… */
 const LIGHT_AT = 0.12;
@@ -41,6 +42,16 @@ export const lightPoint = (t: Torch, lift: number) => t.base.clone().addScaledVe
 /** Building torches stand at this spot (tile sizes, tile frame): off to the side, or in front of a mountain building. */
 const BUILDING_SPOT = new THREE.Vector3(0.42, 0, 0.3);
 const MOUNTAIN_SPOT = new THREE.Vector3(-0.2, 0, 0.66);
+
+/** Torches at wall gatehouses and lone towers (flames only: they don't add lamps). */
+export const wallTorchList = (world: World, state: GameState): Torch[] => {
+  const out: Torch[] = [];
+  for (const w of wallTorches(world, state)) {
+    const lit = torchLit(world.tiles[w.tile], state.time, state.sunPhase);
+    if (lit > 0) out.push({ base: w.base, up: w.up, stick: w.size * 0.42, flame: w.size * 0.3, lit, seed: w.seed });
+  }
+  return out;
+};
 
 export const structureTorches = (world: World, state: GameState): Torch[] => {
   const out: Torch[] = [];

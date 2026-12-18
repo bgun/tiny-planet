@@ -7,7 +7,7 @@ import type { World } from '../engine/mapgen';
 import type { GameState } from '../engine/state';
 import { unitDef } from '../engine/logic';
 import { SPOTS } from './Units';
-import { structureTorches, unitTorch, type Torch } from './torchSpots';
+import { structureTorches, unitTorch, wallTorchList, type Torch } from './torchSpots';
 import { withTorchlight } from './torchlight';
 
 /** A teardrop of flame: white-hot at the base, yellow, then orange fading out at the tip. */
@@ -97,7 +97,7 @@ const Flames = ({ torches }: { torches: Torch[] }) => {
 
 export const TorchFlames = ({ world, state }: { world: World; state: GameState }) => {
   const torches = useMemo(() => {
-    const out = structureTorches(world, state);
+    const out = [...structureTorches(world, state), ...wallTorchList(world, state)];
     const byTile = new Map<number, GameState['units']>();
     for (const u of state.units) byTile.set(u.tile, [...(byTile.get(u.tile) ?? []), u]);
     for (const units of byTile.values()) {

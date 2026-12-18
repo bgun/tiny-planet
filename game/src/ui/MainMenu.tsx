@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from 'react';
 import { randomSeed } from '../engine/rng';
-import { TIME } from '../rules';
 import { RulesPanel } from './RulesPanel';
 import type { NewGameConfig } from './useGame';
 
@@ -18,10 +17,6 @@ const Toggle = ({ active, onClick, children, disabled }: { active: boolean; onCl
   </button>
 );
 
-/** A day lasts TIME.dayLength seconds: show game lengths in minutes too. */
-const minutes = (days: number) => Math.round((days * TIME.dayLength) / 60);
-const lengthLabel = (days: number | null) => (days === null ? 'No limit' : `${days} days`);
-
 export const MainMenu = ({
   onStart,
   canResume,
@@ -31,7 +26,6 @@ export const MainMenu = ({
   canResume: boolean;
   onResume: () => void;
 }) => {
-  const [maxDays, setMaxDays] = useState<number | null>(TIME.defaultDays);
   const [seed, setSeed] = useState(randomSeed);
   const [rulesOpen, setRulesOpen] = useState(false);
 
@@ -56,17 +50,6 @@ export const MainMenu = ({
           </div>
         </section>
         <section>
-          <Label>Game length</Label>
-          <div className="grid grid-cols-4 gap-2">
-            {TIME.dayOptions.map((n) => (
-              <Toggle key={String(n)} active={maxDays === n} onClick={() => setMaxDays(n)}>
-                {lengthLabel(n)}
-                <span className="block text-2xs font-normal text-slate-300">{n === null ? 'last one standing' : `${minutes(n)} min`}</span>
-              </Toggle>
-            ))}
-          </div>
-        </section>
-        <section>
           <Label>Map seed</Label>
           <div className="flex gap-2">
             <input
@@ -81,7 +64,7 @@ export const MainMenu = ({
           </div>
         </section>
         <button
-          onClick={() => onStart({ seed, maxDays })}
+          onClick={() => onStart({ seed, maxDays: null })}
           className="w-full rounded-2xl bg-emerald-500 py-4 text-lg font-bold text-slate-950 active:bg-emerald-400"
         >
           New game

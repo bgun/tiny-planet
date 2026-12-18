@@ -7,9 +7,6 @@ export const TIME = {
   dayLength: 180,
   /** Buildings produce and the economy pays out every this many seconds. */
   beat: 60,
-  /** Default game length in days (null = no limit: play until someone wins), and the menu choices. */
-  defaultDays: null as number | null,
-  dayOptions: [null, 10, 15, 20] as (number | null)[],
   /** The AI thinks every this many seconds. */
   aiInterval: 4,
   /** Steps starting or ending off road (a settlement) take this many times as long. */
