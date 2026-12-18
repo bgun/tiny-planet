@@ -6,6 +6,7 @@ import type { World } from './mapgen';
 import { advancePopulation, shrinkIfStarving } from './population';
 import { advanceResearch } from './research';
 import { advanceUnits } from './movement';
+import { advanceWorkers } from './workers';
 import { advanceBurns } from './burning';
 import { advanceWolves } from './wolves';
 import { runAi } from './ai';
@@ -47,6 +48,7 @@ export const tick = (world: World, state: GameState): GameState => {
   const s = structuredClone(state);
   s.time = Math.round((s.time + TIME.tick) * 1000) / 1000;
   advanceUnits(world, s);
+  advanceWorkers(world, s);
   advanceWolves(world, s);
   advanceBurns(world, s);
   advanceResearch(s);

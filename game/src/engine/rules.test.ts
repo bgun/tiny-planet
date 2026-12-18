@@ -16,7 +16,7 @@ import {
 } from './logic';
 import { hexDistances } from './mapgen';
 import { totalPop } from './population';
-import { act, findTile, rich, setup } from './testkit';
+import { act, findTile, rich, runFor, setup } from './testkit';
 
 describe('placement rules', () => {
   it('roads must touch the road network', () => {
@@ -48,7 +48,8 @@ describe('placement rules', () => {
     expect(checkBuilding(world, s, 0, mountain, 'mine')?.reason).toMatch(/Upgrade a Quarry/);
     expect(buildingOutput(world, mountain, 'quarry').ore).toBe(2);
     expect(buildingOutput(world, town, 'quarry').ore).toBe(1);
-    const built = act(world, s, 0, { type: 'buildBuilding', tile: mountain, building: 'quarry' });
+    // Built once its villager has walked over and worked on it.
+    const built = runFor(world, act(world, s, 0, { type: 'buildBuilding', tile: mountain, building: 'quarry' }), 60);
     expect(checkUpgrade(built, 0, mountain)).toMatchObject({ to: 'mine', check: { soft: true } });
     built.players[0].techs.push('mining');
     expect(checkUpgrade(built, 0, mountain)).toEqual({ to: 'mine', check: null });
@@ -135,7 +136,7 @@ describe('disbanding', () => {
     const s = rich(state);
     const cap = world.starts[0];
     const near = world.tiles[cap].neighbors.find((nb) => isLand(world, nb))!;
-    const a = act(world, s, 0, { type: 'buildBuilding', tile: near, building: 'farm' });
+    const a = runFor(world, act(world, s, 0, { type: 'buildBuilding', tile: near, building: 'farm' }), 40);
     const villagers = (x: typeof a) => (x.structures[cap] as { villagers: number }).villagers;
     const wood = a.players[0].resources.wood;
     const b = act(world, a, 0, { type: 'disband', tile: near });

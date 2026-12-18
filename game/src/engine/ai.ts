@@ -34,8 +34,23 @@ const usable = (st: Structure | undefined, p: PlayerId) => !!st && (ownerOf(st) 
 const VALUE: Record<Resource, number> = { food: 1.2, wood: 1, ore: 1.1 };
 const worth = (r: Resources) => RESOURCES.reduce((sum, k) => sum + (r[k] ?? 0) * VALUE[k], 0);
 /** Like `worth`, but a resource we're already hoarding counts for less. */
-const needWorth = (s: GameState, p: PlayerId, r: Resources) =>
-  RESOURCES.reduce((sum, k) => sum + ((r[k] ?? 0) * VALUE[k] * 25) / (25 + Math.max(0, s.players[p].resources[k])), 0);
+/** settlementCost, cached per state object (it's asked for every candidate building). */
+const costCache = new WeakMap<GameState, Resources[]>();
+const nextSettlementCost = (s: GameState, p: PlayerId) => {
+  const cached = costCache.get(s) ?? [];
+  cached[p] ??= settlementCost(s, p);
+  costCache.set(s, cached);
+  return cached[p];
+};
+
+const needWorth = (s: GameState, p: PlayerId, r: Resources) => {
+  // What the next settlement still needs counts triple: the AI saves up toward expanding.
+  const next = nextSettlementCost(s, p);
+  return RESOURCES.reduce((sum, k) => {
+    const short = (next[k] ?? 0) > s.players[p].resources[k] ? 3 : 1;
+    return sum + ((r[k] ?? 0) * VALUE[k] * 25 * short) / (25 + Math.max(0, s.players[p].resources[k]));
+  }, 0);
+};
 
 const MAX_ACTIONS = 3;
 /** Roads are only considered on some AI calls (about 2 a minute), so cheap roads don't get spammed. */
@@ -148,6 +163,7 @@ const pickEconomyAction = (
   const siteWaiting = siteChecks.some((c) => c?.soft);
   const siteInReach = siteChecks.some((c) => !c || c.soft);
   const free = freeVillagers(s, p);
+  const ownBuildings = Object.values(s.structures).filter((st) => st.kind === 'building' && st.owner === p).length;
   const ownSettlementNear = (tile: number) =>
     world.tiles[tile].neighbors.filter((nb) => s.structures[nb]?.kind === 'settlement' && s.structures[nb].owner === p);
 
@@ -169,6 +185,8 @@ const pickEconomyAction = (
         // Farms are exempt from saving up for a settlement only while food actually limits growth.
         const feeds = buildingOutput(world, tile, b).food > 0 && foodLimited;
         if (siteWaiting && !feeds && free - 1 < ECONOMY.settlementPop) score -= 8;
+        // Plenty of buildings already: hold villagers back for a new settlement.
+        if (siteInReach && free - 1 < ECONOMY.settlementPop && ownBuildings >= 4 * settlementTiles(s, p).length) score -= 6;
         candidates.push({ action: { type: 'buildBuilding', tile, building: b }, score });
       }
     }

@@ -14,6 +14,8 @@ export interface PlayerState {
   researching: TechId | null;
   /** Research seconds banked per tech (kept when switching). */
   research: Partial<Record<TechId, number>>;
+  /** How fast settlements grow (1 = normal), from spare food; refreshed about once a second. */
+  growthRate?: number;
 }
 
 /** Roads and bridges belong to nobody: anyone can use and extend them. */
@@ -34,6 +36,8 @@ export type Structure =
       burnedAt?: number;
       /** Being set on fire right now (burns after WOLVES.burnTime unless the arsonist leaves). */
       burning?: { by: PlayerId | 'wolf'; since: number };
+      /** Under construction (or being restored): its villager is on the way, then builds for `left` seconds. */
+      site?: { left: number; arrived: boolean };
     };
 
 export interface Unit {
@@ -49,6 +53,18 @@ export interface Unit {
   stepTime: number;
   /** Pace of the current order in tiles per minute (the stack's slowest member). */
   speed: number;
+}
+
+/** A villager walking from a settlement to build (or restore) a building. */
+export interface Worker {
+  id: number;
+  owner: PlayerId;
+  tile: number;
+  path: number[];
+  progress: number;
+  stepTime: number;
+  /** The building site it's heading for. */
+  site: number;
 }
 
 /** A wolf: neutral, roams the dark, burns unguarded buildings. Frozen and hidden while its tile is in daylight. */
@@ -131,6 +147,8 @@ export interface GameState {
   nextUnitId: number;
   wolves: Wolf[];
   nextWolfId: number;
+  workers: Worker[];
+  nextWorkerId: number;
   /** Wolves that have appeared so far (one per day). */
   wolvesSpawned: number;
   /** RNG state for combat; advanced deterministically. */
@@ -199,6 +217,8 @@ export const createInitialState = (world: World, opts: NewGameOptions): GameStat
     nextUnitId,
     wolves: [],
     nextWolfId: 1,
+    workers: [],
+    nextWorkerId: 1,
     wolvesSpawned: 0,
     rng: world.seed ^ 0x5eed,
     log: [],

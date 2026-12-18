@@ -14,9 +14,11 @@ export const totalPop = (state: GameState, p: PlayerId) => {
   for (const s of Object.values(state.structures)) {
     if (ownerOf(s) !== p) continue;
     if (s.kind === 'settlement') n += s.villagers;
-    if (s.kind === 'building' && !s.burned) n += 1;
+    // A site's villager counts once they're there; until then they're a walking worker.
+    if (s.kind === 'building' && (s.site ? s.site.arrived : !s.burned)) n += 1;
   }
   for (const u of state.units) if (u.owner === p) n += unitDef(u.type).popCost;
+  for (const w of state.workers) if (w.owner === p) n += 1;
   return n;
 };
 
@@ -131,17 +133,23 @@ export const returnVillager = (world: World, state: GameState, p: PlayerId, tile
 };
 
 /**
- * Each settlement's growth timer fills over a minute; the new villager arrives once the player's food can feed
+ * Each settlement's growth timer fills over ECONOMY.growthSeconds; the new villager arrives once the player's food can feed
  * them (a full timer waits, checking about once a second).
  */
 export const advancePopulation = (world: World, state: GameState) => {
   const recheck = Math.round(state.time * 10) % 10 === 0;
   for (const p of [0, 1] as PlayerId[]) {
+    const player = state.players[p];
+    // Spare food (room under the food limit) speeds growth; worked out about once a second.
     let room: number | null = null;
+    if (player.growthRate === undefined || recheck) {
+      room = popCap(world, state, p) - totalPop(state, p);
+      player.growthRate = Math.min(ECONOMY.maxGrowthBoost, 1 + ECONOMY.growthBoostPerSpareFood * Math.max(0, room - 1));
+    }
     for (const [, s] of settlementsOf(state, p)) {
-      if (s.growth < TIME.beat - 1e-6) {
-        s.growth = Math.min(TIME.beat, s.growth + TIME.tick);
-        if (s.growth < TIME.beat - 1e-6) continue;
+      if (s.growth < ECONOMY.growthSeconds - 1e-6) {
+        s.growth = Math.min(ECONOMY.growthSeconds, s.growth + TIME.tick * player.growthRate);
+        if (s.growth < ECONOMY.growthSeconds - 1e-6) continue;
       } else if (!recheck) continue;
       room ??= popCap(world, state, p) - totalPop(state, p);
       if (room <= 0) continue;

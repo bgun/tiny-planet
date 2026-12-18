@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { act, landPath, rich, runFor, setup } from './testkit';
 import { hexDistances, isWalkable } from './mapgen';
 import { popCap, totalPop } from './population';
+import { ECONOMY } from '../rules';
 import type { GameState, Structure } from './state';
 
 const settlementAt = (s: GameState, tile: number) => {
@@ -26,16 +27,31 @@ const twoTowns = (dist = 6) => {
 };
 
 describe('population lives in settlements', () => {
-  it('grows one villager per minute while under the food cap, then pauses at the cap', () => {
+  it('grows one villager every ECONOMY.growthSeconds (30 s) while under the food cap, then pauses at the cap', () => {
     const { world, state } = setup();
     const cap = world.starts[0];
     const v0 = settlementAt(state, cap).villagers;
+    expect(ECONOMY.growthSeconds).toBe(30);
     expect(totalPop(state, 0)).toBeLessThan(popCap(world, state, 0));
-    const s1 = runFor(world, state, 60.05);
+    expect(settlementAt(runFor(world, state, 29.9), cap).villagers).toBe(v0);
+    const s1 = runFor(world, state, 30.05);
     expect(settlementAt(s1, cap).villagers).toBe(v0 + 1);
     expect(totalPop(s1, 0)).toBe(popCap(world, s1, 0));
     const s2 = runFor(world, s1, 120);
     expect(settlementAt(s2, cap).villagers).toBe(v0 + 1);
+  });
+
+  it('grows up to 3× faster with lots of spare food', () => {
+    const { world, state } = setup();
+    const cap = world.starts[0];
+    const s = structuredClone(state);
+    // Plenty of farms: far more food than people.
+    const plains = world.tiles.filter((t) => t.terrain === 'plains' && !s.structures[t.id]).slice(0, 8);
+    for (const t of plains) s.structures[t.id] = { kind: 'building', owner: 0, building: 'farm' };
+    expect(popCap(world, s, 0) - totalPop(s, 0)).toBeGreaterThan(10);
+    const v0 = settlementAt(s, cap).villagers;
+    expect(settlementAt(runFor(world, s, 9.5), cap).villagers).toBe(v0);
+    expect(settlementAt(runFor(world, s, 10.5), cap).villagers).toBe(v0 + 1);
   });
 
   it('trains a unit from that settlement’s villagers', () => {

@@ -23,6 +23,7 @@ import {
 import type { World } from './mapgen';
 import { orderMove } from './movement';
 import { returnVillager, takeVillagers } from './population';
+import { sendWorker } from './workers';
 import type { GameState, PlayerId } from './state';
 
 export type Action =
@@ -82,8 +83,14 @@ export const applyAction = (world: World, state: GameState, p: PlayerId, action:
       ensure(checkBuilding(world, s, p, action.tile, action.building));
       const def = buildingDef(action.building);
       pay(s, p, def.cost);
-      takeVillagers(world, s, p, action.tile, 1);
-      s.structures[action.tile] = { kind: 'building', owner: p, building: action.building };
+      const from = takeVillagers(world, s, p, action.tile, 1)!;
+      s.structures[action.tile] = {
+        kind: 'building',
+        owner: p,
+        building: action.building,
+        site: { left: ECONOMY.buildSeconds, arrived: false },
+      };
+      sendWorker(world, s, p, from, action.tile);
       log(s, `${player.name} built a ${def.name}`, p);
       break;
     }
@@ -157,7 +164,8 @@ export const applyAction = (world: World, state: GameState, p: PlayerId, action:
       const target = s.structures[action.tile];
       gain(s, p, value);
       delete s.structures[action.tile];
-      if (target.kind === 'building' && !target.burned) returnVillager(world, s, p, action.tile);
+      // The worker goes home (a villager still walking to a site turns back by itself).
+      if (target.kind === 'building' && (target.site ? target.site.arrived : !target.burned)) returnVillager(world, s, p, action.tile);
       // A disbanded settlement's villagers move to the nearest other settlement.
       if (target.kind === 'settlement') for (let i = 0; i < target.villagers; i++) returnVillager(world, s, p, action.tile);
       log(s, `${player.name} disbanded a ${target.kind === 'building' ? buildingDef(target.building).name : 'settlement'}`, p);
@@ -165,9 +173,11 @@ export const applyAction = (world: World, state: GameState, p: PlayerId, action:
     }
     case 'restore': {
       ensure(checkRestore(world, s, p, action.tile));
-      takeVillagers(world, s, p, action.tile, 1);
+      const from = takeVillagers(world, s, p, action.tile, 1)!;
       const b = s.structures[action.tile];
-      if (b.kind === 'building') s.structures[action.tile] = { kind: 'building', owner: p, building: b.building };
+      // Still burned until the villager gets there and rebuilds it.
+      if (b.kind === 'building') b.site = { left: ECONOMY.buildSeconds, arrived: false };
+      sendWorker(world, s, p, from, action.tile);
       log(s, `${player.name} restored a ${b.kind === 'building' ? buildingDef(b.building).name : 'building'}`, p);
       break;
     }

@@ -195,6 +195,7 @@ export const checkUpgrade = (state: GameState, p: PlayerId, tile: number): { to:
   const to = upgradeFor(s.building);
   if (!to) return null;
   if (s.burned) return { to, check: hard('Restore it first') };
+  if (s.site) return { to, check: soft('Still being built') };
   const def = buildingDef(to);
   const check = hasTech(state, p, def.requiresTech) ? affordCheck(state, p, def.cost) : soft(`Needs ${techDef(def.requiresTech as TechId).name}`);
   return { to, check };
@@ -213,6 +214,7 @@ export const disbandValue = (state: GameState, p: PlayerId, tile: number): Resou
 export const checkRestore = (world: World, state: GameState, p: PlayerId, tile: number): Check => {
   const s = state.structures[tile];
   if (s?.kind !== 'building' || s.owner !== p || !s.burned) return hard('Nothing to restore');
+  if (s.site) return hard('Already being restored');
   if (enemyUnitsOn(state, p, tile)) return hard('Enemy troops here');
   return villagerCheck(world, state, p, tile, 1);
 };
@@ -229,7 +231,7 @@ export const countBuildings = (state: GameState, p: PlayerId, building: Building
   Object.values(state.structures).filter((s) => s.kind === 'building' && s.owner === p && s.building === building).length;
 
 const ownsBuilding = (state: GameState, p: PlayerId, building: BuildingId) =>
-  Object.values(state.structures).some((s) => s.kind === 'building' && s.owner === p && s.building === building && !s.burned);
+  Object.values(state.structures).some((s) => s.kind === 'building' && s.owner === p && s.building === building && !s.burned && !s.site);
 
 // --- Fortifications ------------------------------------------------------------
 
@@ -388,7 +390,7 @@ export const incomeSources = (world: World, state: GameState, p: PlayerId) => {
     if (s.kind === 'settlement') {
       add('Settlement', ECONOMY.settlementYield);
       if (s.capital) add('Capital bonus', ECONOMY.capitalBonus);
-    } else if (s.kind === 'building' && !s.burned) {
+    } else if (s.kind === 'building' && !s.burned && !s.site) {
       const def = buildingDef(s.building);
       add(def.name, buildingOutput(world, Number(tileKey), s.building));
       for (const r of RESOURCES) {
@@ -434,7 +436,7 @@ export const victoryPoints = (state: GameState, p: PlayerId): VpBreakdown => {
   for (const s of Object.values(state.structures)) {
     if (ownerOf(s) !== p) continue;
     if (s.kind === 'settlement') settlements += VICTORY.perSettlement + (FORTIFICATIONS[s.level - 1].vp ?? 0);
-    if (s.kind === 'building' && !s.burned) buildings += buildingDef(s.building).vp ?? 0;
+    if (s.kind === 'building' && !s.burned && !s.site) buildings += buildingDef(s.building).vp ?? 0;
   }
   const techs = state.players[p].techs.reduce((sum, t) => sum + (techDef(t).vp ?? 0), 0);
   const largestArmy = largestArmyHolder(state) === p ? VICTORY.largestArmy.vp : 0;

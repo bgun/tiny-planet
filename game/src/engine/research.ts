@@ -8,7 +8,7 @@ import type { GameState, PlayerId } from './state';
 export const researchRate = (state: GameState, p: PlayerId) => {
   let rate = RESEARCH.baseRate;
   for (const s of Object.values(state.structures)) {
-    if (s.kind === 'building' && s.owner === p && !s.burned) rate += buildingDef(s.building).researchBonus ?? 0;
+    if (s.kind === 'building' && s.owner === p && !s.burned && !s.site) rate += buildingDef(s.building).researchBonus ?? 0;
   }
   return rate;
 };

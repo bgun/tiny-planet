@@ -47,7 +47,9 @@ describe('captures and burning', () => {
     expect(building(runFor(world, m, 19.9), path[3]).burned).toBeFalsy();
     const burned = runFor(world, m, 20.05);
     expect(building(burned, path[3]).burned).toBe(true);
-    expect(totalPop(burned, 0)).toBe(pop - 1);
+    // The farm's worker is gone (villagers may have grown meanwhile, so count them out).
+    const villagers = (x: GameState) => town(x, path[0]).villagers;
+    expect(totalPop(burned, 0) - villagers(burned)).toBe(pop - villagers(s) - 1);
   });
 
   it('stops burning when the attacker leaves', () => {
@@ -78,9 +80,11 @@ describe('captures and burning', () => {
     s.structures[path[1]] = { kind: 'building', owner: 0, building: 'farm', burned: true, burnedAt: 0 };
     const food = income(world, s, 0).food;
     const v = town(s, path[0]).villagers;
-    const r = act(world, s, 0, { type: 'restore', tile: path[1] });
+    const ordered = act(world, s, 0, { type: 'restore', tile: path[1] });
+    expect(town(ordered, path[0]).villagers).toBe(v - 1);
+    // The villager walks over and rebuilds it (about 25 s).
+    const r = runFor(world, ordered, 30);
     expect(building(r, path[1]).burned).toBeFalsy();
-    expect(town(r, path[0]).villagers).toBe(v - 1);
     expect(income(world, r, 0).food).toBeGreaterThan(food);
   });
 

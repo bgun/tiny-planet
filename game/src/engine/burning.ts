@@ -37,7 +37,12 @@ export const advanceBurns = (_world: World, state: GameState) => {
     delete s.burning;
     s.burned = true;
     s.burnedAt = state.time;
+    // A site (or restoration) burning down loses its builder too.
+    delete s.site;
     const who = by === 'wolf' ? 'Wolves' : state.players[by].name;
-    log(state, `${who} burned ${state.players[s.owner].name}'s ${buildingDef(s.building).name}`, s.owner);
+    const owner = state.players[s.owner].name;
+    // "You" is the human player's name vs the AI: "your Farm", not "You's Farm".
+    const whose = owner === 'You' ? 'your' : `${owner}'s`;
+    log(state, `${who} burned ${whose} ${buildingDef(s.building).name}`, s.owner);
   }
 };

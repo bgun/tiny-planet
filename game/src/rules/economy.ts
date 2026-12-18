@@ -7,6 +7,14 @@ export const ECONOMY = {
 
   /** Population cap = floor(food income / foodPerPop). */
   foodPerPop: 1,
+  /** Seconds for a settlement to grow one villager (while food allows). Separate from the harvest timer. */
+  growthSeconds: 30,
+  /** Spare food speeds growth: +20% per spare food beyond the first, up to 3× (one villager every 10 s). */
+  growthBoostPerSpareFood: 0.2,
+  maxGrowthBoost: 3,
+  /** Villagers walk to new building sites at this many tiles a minute (on roads), then build for buildSeconds. */
+  villagerSpeed: 8,
+  buildSeconds: 10,
   /** Villagers who move from an existing settlement to found a new one. */
   settlementPop: 3,
   /** Disbanding a building, settlement or unit refunds this share of its cost (rounded up). */
