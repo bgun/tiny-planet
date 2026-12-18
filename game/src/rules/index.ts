@@ -7,6 +7,7 @@ export { TECHS, type TechId } from './techs';
 export { ECONOMY } from './economy';
 export { FORTIFICATIONS, FORTIFIED_HEX } from './fortifications';
 export { VICTORY } from './victory';
-export { CLOUDS, GRASS, PUFFS, WATER } from './visuals';
+export { CLOUDS, GRASS, PUFFS, TORCHES, VISUALS, WATER } from './visuals';
+export { RESEARCH, TIME, WOLVES } from './time';
 
 export const PLAYER_COLORS = ['#ef4444', '#3b82f6'] as const;

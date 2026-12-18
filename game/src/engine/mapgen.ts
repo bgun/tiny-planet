@@ -176,13 +176,34 @@ const markShallows = (tiles: Tile[]) => {
   for (const t of coastal) t.terrain = 'shallows';
 };
 
+const MAX_START_LONGITUDE = (55 * Math.PI) / 180;
+const MIN_START_WALK = 8;
+const MIN_START_HEX = 6;
+const START_SAMPLES = 24;
+
 const pickStarts = (tiles: Tile[], land: number[], rng: Rng): [number, number] => {
   const farthest = (from: number) => {
     const dist = walkDistances(tiles, from);
     return land.reduce((best, id) => (dist[id] > dist[best] ? id : best), from);
   };
-  const a = farthest(rng.pick(land));
-  const b = farthest(a);
+  // Both capitals must share the sun (within MAX_START_LONGITUDE of each other) so they start in daylight
+  // together; among such pairs, take the one farthest apart on foot (sampled from a few origins).
+  const lon = (id: number) => Math.atan2(tiles[id].center[2], tiles[id].center[0]);
+  const close = (x: number, y: number) =>
+    Math.abs(Math.atan2(Math.sin(lon(x) - lon(y)), Math.cos(lon(x) - lon(y)))) <= MAX_START_LONGITUDE;
+  let pair: [number, number] | null = null;
+  let pairDist = MIN_START_WALK - 1;
+  for (let i = 0; i < START_SAMPLES; i++) {
+    const from = rng.pick(land);
+    const dist = walkDistances(tiles, from);
+    // Straight-line apart too, so nudging both toward nicer tiles can't bring them together across a channel.
+    const nearby = hexDistances(tiles, from, MIN_START_HEX - 1);
+    for (const id of land) {
+      if (dist[id] > pairDist && !nearby.has(id) && close(from, id)) [pair, pairDist] = [[from, id], dist[id]];
+    }
+  }
+  const unconstrained = farthest(rng.pick(land));
+  const [a, b] = pair ?? [unconstrained, farthest(unconstrained)];
   // Nudge each end toward a nice spot: plains with food-friendly neighbors.
   const score = (id: number) => {
     const t = tiles[id];
@@ -193,9 +214,14 @@ const pickStarts = (tiles: Tile[], land: number[], rng: Rng): [number, number] =
     }, 0);
     return (t.terrain === 'plains' ? 2 : 0) + nbScore;
   };
+  let fromFirst: number[] | undefined;
   const settle = (center: number, avoid?: number) => {
     const candidates = [...hexDistances(tiles, center, 2).keys()].filter(
-      (id) => land.includes(id) && id !== avoid,
+      (id) =>
+        land.includes(id) &&
+        id !== avoid &&
+        (!pair || close(id, center === a ? b : a)) &&
+        (avoid === undefined || (fromFirst ??= walkDistances(tiles, avoid))[id] >= MIN_START_WALK),
     );
     return candidates.reduce((best, id) => (score(id) > score(best) ? id : best), candidates[0] ?? center);
   };

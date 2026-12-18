@@ -1,6 +1,6 @@
 // Shared shapes for the rule tables. You normally edit the tables, not this file.
 
-export const RESOURCES = ['food', 'wood', 'ore', 'science'] as const;
+export const RESOURCES = ['food', 'wood', 'ore'] as const;
 export type Resource = (typeof RESOURCES)[number];
 export type Resources = Partial<Record<Resource, number>>;
 
@@ -25,7 +25,7 @@ export interface BuildingDef {
   name: string;
   description: string;
   cost: Resources;
-  /** Base output per turn, before terrain multiplier. */
+  /** Base output per production beat (every minute), before terrain multiplier. */
   produces: Resources;
   /** Multiplies `produces` by tile terrain. Missing terrain = 1. 0 = useless there. */
   terrainMultiplier?: Partial<Record<TerrainId, number>>;
@@ -40,8 +40,12 @@ export interface BuildingDef {
    * (paying this `cost`, once `requiresTech` is known). Same tile, same people.
    */
   upgradeOf?: string;
-  /** Max of this building per settlement you own (e.g. 1 library per settlement). Omit = unlimited. */
+  /** You may own at most this many per settlement you own (e.g. 1 library per settlement). Omit = unlimited. */
   maxPerSettlement?: number;
+  /** Added to the owner's research rate while this building stands (0.25 = +25%). */
+  researchBonus?: number;
+  /** Model file in game/public/models (without .glb). Defaults to the building's id. */
+  model?: string;
 }
 
 export interface UnitDef {
@@ -49,9 +53,10 @@ export interface UnitDef {
   cost: Resources;
   /** Population tied up while the unit lives. */
   popCost: number;
-  /** Strength in battle (attacking and defending). Units on the same hex add their power together. */
+  /** Strength in a duel: a unit beats a rival with chance power / (power + rival power). */
   power: number;
-  moves: number;
+  /** Tiles per minute on roads. Steps that start or end off road take TIME.offRoadFactor times as long. */
+  speed: number;
   requiresTech?: string;
   /** Owner must have at least one of these buildings anywhere. */
   requiresBuilding?: string;
@@ -73,8 +78,8 @@ export interface FortificationDef {
 export interface TechDef {
   name: string;
   description: string;
-  /** Science needed. */
-  cost: number;
+  /** Seconds of research at the base rate. */
+  time: number;
   requires: string[];
   vp?: number;
 }

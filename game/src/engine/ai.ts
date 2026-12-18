@@ -1,40 +1,45 @@
-// Greedy AI: repeatedly take the best-scoring affordable action, then move troops, then end turn.
-import { BUILDINGS, ECONOMY, FORTIFICATIONS, RESOURCES, TECHS, UNITS, type BuildingId, type Resource, type Resources, type TechId, type UnitId } from '../rules';
+// Greedy real-time AI: every TIME.aiInterval seconds, take a few of the best-scoring affordable actions and give
+// idle troops orders (raid, defend, guard buildings from wolves at night).
+import { BUILDINGS, ECONOMY, FORTIFICATIONS, RESOURCES, TECHS, TIME, UNITS, type BuildingId, type Resource, type Resources, type TechId, type UnitId } from '../rules';
 import { applyAction, type Action } from './actions';
 import {
   attackChance,
-  checkFortifySettlement,
-  unitPower,
   buildingDef,
   buildingOutput,
   checkBuilding,
-  checkMove,
-  checkUpgrade,
+  checkFortifySettlement,
   checkResearch,
+  checkRestore,
   checkRoad,
   checkSettlement,
   checkTrain,
-  freePop,
+  checkUpgrade,
   hasTech,
-  populationCap,
   income,
   isLand,
-  isTraversable,
+  reachableTiles,
   settlementCost,
   techDef,
   unitDef,
+  unitPower,
 } from './logic';
 import { hexDistances, walkDistances, type World } from './mapgen';
-import { ownerOf, type GameState, type PlayerId, type Structure } from './state';
+import { popCap, settlementsOf, totalPop } from './population';
+import { isDark } from './sun';
+import { ownerOf, type GameState, type PlayerId, type Structure, type Unit } from './state';
 
 /** Ours, or a shared road/bridge. */
 const usable = (st: Structure | undefined, p: PlayerId) => !!st && (ownerOf(st) === null || ownerOf(st) === p);
 
-const VALUE: Record<Resource, number> = { food: 1.2, wood: 1, ore: 1.1, science: 1.3 };
+const VALUE: Record<Resource, number> = { food: 1.2, wood: 1, ore: 1.1 };
 const worth = (r: Resources) => RESOURCES.reduce((sum, k) => sum + (r[k] ?? 0) * VALUE[k], 0);
+/** Like `worth`, but a resource we're already hoarding counts for less. */
+const needWorth = (s: GameState, p: PlayerId, r: Resources) =>
+  RESOURCES.reduce((sum, k) => sum + ((r[k] ?? 0) * VALUE[k] * 25) / (25 + Math.max(0, s.players[p].resources[k])), 0);
 
-const MAX_ACTIONS = 30;
-const MAX_ROADS_PER_TURN = 2;
+const MAX_ACTIONS = 3;
+/** Roads are only considered on some AI calls (about 2 a minute), so cheap roads don't get spammed. */
+const ROAD_EVERY_N_CALLS = 4;
 const ATTACK_THRESHOLD = 0.55;
 const MIN_EXITS = 2;
 const OPEN_LAND_CAP = 60;
@@ -61,20 +66,34 @@ const tilePotential = (world: World, s: GameState, p: PlayerId, tile: number) =>
     .filter((b) => !buildingDef(b).upgradeOf && (!buildingDef(b).requiresTech || s.players[p].techs.includes(buildingDef(b).requiresTech as TechId)))
     .reduce((best, b) => Math.max(best, worth(buildingOutput(world, tile, b))), 0);
 
-const scoreBuilding = (world: World, s: GameState, p: PlayerId, tile: number, b: BuildingId) => {
+/** Free villagers across all of a player's settlements. */
+const freeVillagers = (s: GameState, p: PlayerId) => settlementsOf(s, p).reduce((n, [, t]) => n + t.villagers, 0);
+
+/** The old "turn" clock, in production beats, for pacing decisions. */
+const beatsNow = (s: GameState) => s.time / TIME.beat;
+const beatsTotal = (s: GameState) => (s.maxDays * TIME.dayLength) / TIME.beat;
+
+const scoreBuilding = (
+  world: World,
+  s: GameState,
+  p: PlayerId,
+  tile: number,
+  b: BuildingId,
+  inc = income(world, s, p),
+  free = freeVillagers(s, p),
+) => {
   const def = buildingDef(b);
   const out = buildingOutput(world, tile, b);
-  let score = worth(out) * 2;
+  let score = needWorth(s, p, out) * 2.5;
   // Every building employs someone; food is what grows population. Score the net effect on people.
-  const netPeople = out.food / ECONOMY.foodPerPop - ECONOMY.buildingPop;
-  score += netPeople * (freePop(s, p) <= 2 ? 3 : 1);
+  const netPeople = out.food / ECONOMY.foodPerPop - 1;
+  score += netPeople * (free <= 2 ? 3 : 1);
   // Don't keep stacking a resource we already hoard.
-  for (const r of RESOURCES) if (out[r] > 0 && s.players[p].resources[r] > 60) score -= out[r] * 2;
-  const inc = income(world, s, p);
   for (const r of RESOURCES) score += (def.modifiers?.[r] ?? 0) * inc[r] * VALUE[r] * 2;
   score += (def.vp ?? 0) * 3;
   const owned = Object.values(s.structures).filter((st) => st.kind === 'building' && st.owner === p && st.building === b).length;
-  if (b === 'barracks') score += owned === 0 && s.turn > 6 ? 4 : -10;
+  if (b === 'stables') score += owned === 0 && beatsNow(s) > 8 && hasTech(s, p, 'horsebackRiding') ? 4 : -10;
+  score += (def.researchBonus ?? 0) * 12;
   if (def.modifiers) score -= owned * 3; // diminishing returns on global buffs
   return score - worth(def.cost) * 0.15;
 };
@@ -90,20 +109,28 @@ const chooseResearch = (s: GameState, p: PlayerId, needBridges: boolean): TechId
     const toward = open.find((t) => t === ECONOMY.bridgeRequiresTech || techDef(ECONOMY.bridgeRequiresTech as TechId).requires.includes(t));
     if (toward) return toward;
   }
-  return open.sort((a, b) => techDef(a).cost - (techDef(a).vp ?? 0) * 5 - (techDef(b).cost - (techDef(b).vp ?? 0) * 5))[0] ?? null;
+  const cost = (t: TechId) => techDef(t).time / 30 - (techDef(t).vp ?? 0) * 5;
+  return open.sort((a, b) => cost(a) - cost(b))[0] ?? null;
 };
 
 const pickEconomyAction = (
   world: World,
   s: GameState,
   p: PlayerId,
-  roadsBuilt: number,
+  roadsAllowed: boolean,
   enemyDist: number[],
 ) => {
   const candidates: { action: Action; score: number }[] = [];
   const front = frontier(world, s, p);
   const settlements = settlementTiles(s);
-  const lateGame = s.turn > s.maxTurns * 0.3;
+  const inc = income(world, s, p);
+  const foodLimited = totalPop(s, p) >= Math.floor(inc.food / ECONOMY.foodPerPop) - 1;
+  // Hex distance from any settlement (only near ones matter).
+  const townDist = new Map<number, number>();
+  for (const st of settlements) {
+    for (const [t, d] of hexDistances(world.tiles, st, ECONOMY.minSettlementDistance)) townDist.set(t, Math.min(d, townDist.get(t) ?? Infinity));
+  }
+  const lateGame = beatsNow(s) > beatsTotal(s) * 0.3;
   const myNetDist = Math.min(
     ...Object.entries(s.structures)
       .filter(([, st]) => usable(st, p) && st.kind !== 'building')
@@ -120,7 +147,7 @@ const pickEconomyAction = (
   const siteChecks = front.map((t) => checkSettlement(world, s, p, t));
   const siteWaiting = siteChecks.some((c) => c?.soft);
   const siteInReach = siteChecks.some((c) => !c || c.soft);
-  const free = freePop(s, p);
+  const free = freeVillagers(s, p);
   const ownSettlementNear = (tile: number) =>
     world.tiles[tile].neighbors.filter((nb) => s.structures[nb]?.kind === 'settlement' && s.structures[nb].owner === p);
 
@@ -130,15 +157,18 @@ const pickEconomyAction = (
     .filter((nb) => s.structures[nb]?.kind === 'road');
 
   for (const tile of [...front, ...new Set(roadSlots)]) {
-    const blocksExit =
-      roadable(tile) &&
-      ((lateGame && enemyDist[tile] >= 0 && enemyDist[tile] < myNetDist) ||
-        openLand(world, s, front, tile) < openNow - 3);
+    // Only worked out when some building could actually go here (it's a flood fill).
+    let blocks: boolean | null = null;
+    const blocksExit = () =>
+      (blocks ??=
+        roadable(tile) &&
+        ((lateGame && enemyDist[tile] >= 0 && enemyDist[tile] < myNetDist) || openLand(world, s, front, tile) < openNow - 3));
     for (const b of Object.keys(BUILDINGS) as BuildingId[]) {
-      if (!blocksExit && !checkBuilding(world, s, p, tile, b)) {
-        let score = scoreBuilding(world, s, p, tile, b);
-        const feeds = buildingOutput(world, tile, b).food > 0;
-        if (siteWaiting && !feeds && free - ECONOMY.buildingPop < ECONOMY.settlementPop) score -= 8;
+      if (!checkBuilding(world, s, p, tile, b) && !blocksExit()) {
+        let score = scoreBuilding(world, s, p, tile, b, inc, free);
+        // Farms are exempt from saving up for a settlement only while food actually limits growth.
+        const feeds = buildingOutput(world, tile, b).food > 0 && foodLimited;
+        if (siteWaiting && !feeds && free - 1 < ECONOMY.settlementPop) score -= 8;
         candidates.push({ action: { type: 'buildBuilding', tile, building: b }, score });
       }
     }
@@ -146,7 +176,7 @@ const pickEconomyAction = (
       const around = world.tiles[tile].neighbors.reduce((sum, nb) => sum + tilePotential(world, s, p, nb), 0);
       candidates.push({ action: { type: 'foundSettlement', tile }, score: 12 + around * 0.5 });
     }
-    if (roadsBuilt < (lateGame ? 4 : MAX_ROADS_PER_TURN) && !roadable(tile) && !checkRoad(world, s, p, tile)) {
+    if (roadsAllowed && !roadable(tile) && !checkRoad(world, s, p, tile)) {
       // A bridge tile is worth it if it heads across the shallows toward open land.
       const hops = shallowsToOpenLand(world, s, p, tile);
       if (hops !== null) {
@@ -154,10 +184,10 @@ const pickEconomyAction = (
         candidates.push({ action: { type: 'buildRoad', tile }, score });
       }
     }
-    if (roadsBuilt < (lateGame ? 4 : MAX_ROADS_PER_TURN) && roadable(tile) && !checkRoad(world, s, p, tile)) {
+    if (roadsAllowed && roadable(tile) && !checkRoad(world, s, p, tile)) {
       // Roads are for reaching settlement sites (and the enemy), not for their own sake.
       let score = -0.5 - worth(ECONOMY.roadCost) * 0.2;
-      const nearest = Math.min(...settlements.map((st) => hexDistances(world.tiles, st, ECONOMY.minSettlementDistance).get(tile) ?? Infinity));
+      const nearest = townDist.get(tile) ?? Infinity;
       // Only push outward when there's no settlement site in reach already.
       if (!siteInReach) {
         if (nearest >= ECONOMY.minSettlementDistance) score += 3;
@@ -184,6 +214,13 @@ const pickEconomyAction = (
     if (score > 0) candidates.push({ action: { type: 'fortifySettlement', tile }, score });
   }
 
+  // Burned buildings: a villager brings them back.
+  for (const [key, st] of Object.entries(s.structures)) {
+    if (st.kind === 'building' && st.owner === p && st.burned && !checkRestore(world, s, p, Number(key))) {
+      candidates.push({ action: { type: 'restore', tile: Number(key) }, score: 4 + worth(buildingOutput(world, Number(key), st.building)) * 2 });
+    }
+  }
+
   // Upgrades: more output from the same tile and the same people.
   for (const [key, st] of Object.entries(s.structures)) {
     if (st.kind !== 'building' || st.owner !== p) continue;
@@ -196,7 +233,8 @@ const pickEconomyAction = (
 
   const myUnits = s.units.filter((u) => u.owner === p).length;
   const enemyUnits = s.units.length - myUnits;
-  const desiredArmy = Math.min(enemyUnits + 2, Math.floor(s.turn / 5) + 1);
+  // Troops fight the other player and guard against wolves at night.
+  const desiredArmy = Math.min(enemyUnits + 2, Math.floor(beatsNow(s) / 5) + 1) + Math.min(2, s.wolves.length);
   if (myUnits < desiredArmy) {
     for (const tile of settlementTiles(s, p)) {
       const unit = bestTrainable(s, p, tile);
@@ -274,88 +312,100 @@ const keepsMoney = (s: GameState, p: PlayerId, action: Action, reserve: Resource
   return RESOURCES.every((r) => s.players[p].resources[r] - (cost[r] ?? 0) >= (reserve[r] ?? 0));
 };
 
-/** First step along roads toward the nearest enemy unit or settlement. */
-const stepToward = (world: World, s: GameState, p: PlayerId, from: number): number | null => {
-  const isTarget = (t: number) =>
-    s.units.some((u) => u.tile === t && u.owner !== p) || (s.structures[t]?.kind === 'settlement' && s.structures[t].owner !== p);
-  const prev = new Map<number, number>([[from, -1]]);
-  const queue = [from];
-  for (let qi = 0; qi < queue.length; qi++) {
-    const cur = queue[qi];
-    if (cur !== from && isTarget(cur)) {
-      let step = cur;
-      while (prev.get(step) !== from) step = prev.get(step)!;
-      return step;
-    }
-    for (const nb of world.tiles[cur].neighbors) {
-      if (!prev.has(nb) && isTraversable(world, s, nb)) {
-        prev.set(nb, cur);
-        queue.push(nb);
-      }
-    }
-  }
-  return null;
-};
-
-const tryApply = (world: World, s: GameState, action: Action) => {
+const tryApply = (world: World, s: GameState, p: PlayerId, action: Action) => {
   try {
-    return applyAction(world, s, action);
+    return applyAction(world, s, p, action);
   } catch {
     return null;
   }
 };
 
+const send = (world: World, s: GameState, p: PlayerId, units: Unit[], to: number) =>
+  tryApply(world, s, p, { type: 'move', unitIds: units.map((u) => u.id), to });
+
+/** Buildings worth guarding from wolves: ours, standing, scored by how many of our buildings are around. */
+const guardPosts = (world: World, s: GameState, p: PlayerId) =>
+  Object.entries(s.structures)
+    .filter(([, st]) => st.kind === 'building' && st.owner === p && !st.burned)
+    .map(([k]) => Number(k))
+    .filter((t) => isDark(world.tiles[t], s.time, s.sunPhase))
+    .map((t) => ({
+      tile: t,
+      value: 1 + world.tiles[t].neighbors.filter((n) => { const x = s.structures[n]; return x?.kind === 'building' && x.owner === p; }).length,
+    }))
+    .sort((a, b) => b.value - a.value);
+
 /**
- * Move troops as stacks: everything of ours on a tile moves (and attacks) together. Keeps the strongest unit home
- * in the capital and in threatened settlements. Attacks only at decent odds for the whole battle.
+ * Orders for idle troops (and urgent ones for anyone): rush to a building a wolf is after; raid or attack when the
+ * odds are good; keep the strongest unit in the capital and threatened settlements; at night stand guard on the
+ * busiest buildings.
  */
 const moveUnits = (world: World, state: GameState, p: PlayerId): GameState => {
   let s = state;
-  const garrisoned = new Set<number>();
-  const done = new Set<number>();
+  const mine = () => s.units.filter((u) => u.owner === p);
+  const busy = new Set<number>();
+
+  // Wolves heading for our buildings: the nearest idle stack goes there.
+  for (const wolf of s.wolves) {
+    const t = wolf.target;
+    const st = t === null ? undefined : s.structures[t];
+    if (t === null || st?.kind !== 'building' || st.owner !== p || s.units.some((u) => u.tile === t && u.owner === p)) continue;
+    if (s.units.some((u) => u.owner === p && u.path.at(-1) === t)) continue;
+    const helper = mine()
+      .filter((u) => !busy.has(u.id))
+      .map((u) => ({ u, reach: reachableTiles(world, s, [u]).get(t) }))
+      .filter((x) => x.reach && x.reach.kind === 'move')
+      .sort((a, b) => a.reach!.path.length - b.reach!.path.length)[0];
+    if (!helper) continue;
+    busy.add(helper.u.id);
+    s = send(world, s, p, [helper.u], t) ?? s;
+  }
+
   const threatened = (tile: number) => {
     const near = hexDistances(world.tiles, tile, 4);
     return s.units.some((u) => u.owner !== p && near.has(u.tile));
   };
-  for (let guard = 0; guard < 200; guard++) {
-    const ready = s.units.filter((u) => u.owner === p && u.movesLeft > 0 && !done.has(u.id));
-    if (!ready.length) break;
-    const tile = ready[0].tile;
-    let stack = ready.filter((u) => u.tile === tile).sort((a, b) => unitPower(b) - unitPower(a));
-    const finish = (units: typeof stack) => units.forEach((u) => done.add(u.id));
+  const garrisoned = new Set<number>();
+  const guarded = new Set(mine().map((u) => u.path.at(-1) ?? u.tile));
+  const posts = guardPosts(world, s, p).filter((g) => !guarded.has(g.tile));
 
+  const idleTiles = [...new Set(mine().filter((u) => !u.path.length && !busy.has(u.id)).map((u) => u.tile))];
+  for (const tile of idleTiles) {
+    let stack = mine()
+      .filter((u) => u.tile === tile && !u.path.length && !busy.has(u.id))
+      .sort((a, b) => unitPower(b) - unitPower(a));
+    if (!stack.length) continue;
     const st = s.structures[tile];
     if (st?.kind === 'settlement' && st.owner === p && !garrisoned.has(tile) && (st.capital || threatened(tile))) {
       garrisoned.add(tile);
-      finish([stack[0]]);
       stack = stack.slice(1);
       if (!stack.length) continue;
     }
+    // Already guarding a building at night: stay.
+    if (st?.kind === 'building' && st.owner === p && isDark(world.tiles[tile], s.time, s.sunPhase) && s.wolves.length) continue;
 
-    const attacks = world.tiles[tile].neighbors
-      .filter((nb) => {
-        const r = checkMove(world, s, p, stack, nb);
-        return 'ok' in r && r.ok === 'attack';
+    const reach = reachableTiles(world, s, stack);
+    const targets = [...reach.entries()]
+      .map(([t, r]) => {
+        const target = s.structures[t];
+        const raid = target?.kind === 'building' && target.owner !== p && !target.burned && r.kind === 'move';
+        if (r.kind !== 'attack' && !raid) return null;
+        const chance = r.kind === 'attack' ? attackChance(s, stack, t) : 1;
+        return { t, chance, len: r.path.length };
       })
-      .map((nb) => ({ nb, chance: attackChance(s, stack, nb) }))
-      .filter((a) => a.chance >= ATTACK_THRESHOLD)
-      .sort((a, b) => b.chance - a.chance);
-    const to = attacks[0]?.nb ?? stepToward(world, s, p, tile);
-    if (to === null || to === undefined) {
-      finish(stack);
+      .filter((x): x is { t: number; chance: number; len: number } => !!x && x.chance >= ATTACK_THRESHOLD)
+      .sort((a, b) => b.chance - a.chance || a.len - b.len);
+    const raidTime = beatsNow(s) > beatsTotal(s) * 0.25;
+    if (raidTime && targets[0]) {
+      s = send(world, s, p, stack, targets[0].t) ?? s;
       continue;
     }
-    const r = checkMove(world, s, p, stack, to);
-    if ('reason' in r || (r.ok === 'attack' && attackChance(s, stack, to) < ATTACK_THRESHOLD)) {
-      finish(stack);
-      continue;
+    // Night watch: stand on a busy building.
+    const post = posts.find((g) => reach.get(g.tile)?.kind === 'move');
+    if (post && s.wolves.length) {
+      posts.splice(posts.indexOf(post), 1);
+      s = send(world, s, p, stack.slice(0, 1), post.tile) ?? s;
     }
-    const next = tryApply(world, s, { type: 'move', unitIds: stack.map((u) => u.id), to });
-    if (!next) {
-      finish(stack);
-      continue;
-    }
-    s = next;
   }
   return s;
 };
@@ -365,42 +415,44 @@ const moveUnits = (world: World, state: GameState, p: PlayerId): GameState => {
  * (one per turn) to free up a worker.
  */
 const disbandIfStuck = (world: World, s: GameState, p: PlayerId): GameState => {
-  const free = freePop(s, p);
-  if (free >= ECONOMY.settlementPop || s.players[p].population < populationCap(world, s, p)) return s;
+  const free = freeVillagers(s, p);
+  if (free >= ECONOMY.settlementPop || totalPop(s, p) < popCap(world, s, p)) return s;
   const front = frontier(world, s, p);
-  if (!front.some((t) => checkSettlement(world, s, p, t)?.reason.includes('population'))) return s;
+  if (!front.some((t) => checkSettlement(world, s, p, t)?.reason.includes('villagers'))) return s;
   const victim = Object.entries(s.structures)
     .filter(([k, st]) => ownerOf(st) === p && st.kind === 'building' && buildingOutput(world, Number(k), st.building).food === 0)
     .map(([k, st]) => ({ tile: Number(k), value: st.kind === 'building' ? scoreBuilding(world, s, p, Number(k), st.building) : 0 }))
     .sort((a, b) => a.value - b.value)[0];
-  return victim ? (tryApply(world, s, { type: 'disband', tile: victim.tile }) ?? s) : s;
+  return victim ? (tryApply(world, s, p, { type: 'disband', tile: victim.tile }) ?? s) : s;
 };
 
-/** Plays the current player's whole turn, including endTurn. Returns the resulting state. */
-export const runAiTurn = (world: World, state: GameState): GameState => {
+/** One AI think for player `p`: research, a few economy actions, troop orders. Returns the new state. */
+export const runAi = (world: World, state: GameState, p: PlayerId): GameState => {
   let s = state;
-  const p = s.current;
+  if (!settlementsOf(s, p).length && !s.units.some((u) => u.owner === p)) return s;
   const enemyCapital = settlementTiles(s).find((t) => ownerOf(s.structures[t]) !== p) ?? world.starts[p === 0 ? 1 : 0];
   const enemyDist = walkDistances(world.tiles, enemyCapital);
 
   const exits = frontier(world, s, p).filter((t) => isLand(world, t)).length;
   if (!s.players[p].researching) {
     const tech = chooseResearch(s, p, exits <= MIN_EXITS);
-    if (tech) s = tryApply(world, s, { type: 'research', tech }) ?? s;
+    if (tech) s = tryApply(world, s, p, { type: 'research', tech }) ?? s;
   }
 
   s = disbandIfStuck(world, s, p);
 
-  let roadsBuilt = 0;
-  for (let i = 0; i < MAX_ACTIONS; i++) {
-    const best = pickEconomyAction(world, s, p, roadsBuilt, enemyDist);
+  const call = Math.floor(s.time / TIME.aiInterval + 1e-9);
+  let roadsAllowed = Math.floor(call / 2) % ROAD_EVERY_N_CALLS === p;
+  // The economy search is the expensive part: every other call (troops get orders every call).
+  const economyTurn = call % 2 === 0;
+  for (let i = 0; economyTurn && i < MAX_ACTIONS; i++) {
+    const best = pickEconomyAction(world, s, p, roadsAllowed, enemyDist);
     if (!best || best.score <= 0) break;
-    const next = tryApply(world, s, best.action);
+    const next = tryApply(world, s, p, best.action);
     if (!next) break;
-    if (best.action.type === 'buildRoad') roadsBuilt++;
+    if (best.action.type === 'buildRoad') roadsAllowed = false;
     s = next;
   }
 
-  s = moveUnits(world, s, p);
-  return tryApply(world, s, { type: 'endTurn' }) ?? s;
+  return moveUnits(world, s, p);
 };

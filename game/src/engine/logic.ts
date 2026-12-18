@@ -19,6 +19,9 @@ import {
   type UnitId,
 } from '../rules';
 import { hexDistances, type World } from './mapgen';
+import { duelWinChance } from './combat';
+import { findPath } from './movement';
+import { villagersCanReach } from './population';
 import { ownerOf, type GameState, type IncomeSource, type PlayerId, type Structure, type Unit } from './state';
 
 export const buildingDef = (id: BuildingId): BuildingDef => BUILDINGS[id];
@@ -58,22 +61,11 @@ export const refund = (cost: Resources): Resources =>
 
 // --- Population ----------------------------------------------------------------
 
-/** Population tied up by settlements (not the capital), buildings and units. */
-export const employedPop = (state: GameState, p: PlayerId) => {
-  let n = 0;
-  for (const s of Object.values(state.structures)) {
-    if (ownerOf(s) !== p) continue;
-    if (s.kind === 'settlement' && !s.capital) n += ECONOMY.settlementPop;
-    if (s.kind === 'building') n += ECONOMY.buildingPop;
-  }
-  for (const u of state.units) if (u.owner === p) n += unitDef(u.type).popCost;
-  return n;
-};
-
-export const freePop = (state: GameState, p: PlayerId) => state.players[p].population - employedPop(state, p);
-
-const popCheck = (state: GameState, p: PlayerId, need: number): Check =>
-  freePop(state, p) >= need ? null : soft(`Needs ${need} free population`);
+/** Some settlement reachable by road from `tile` must have `need` free villagers. */
+const villagerCheck = (world: World, state: GameState, p: PlayerId, tile: number, need: number): Check =>
+  villagersCanReach(world, state, p, tile, need)
+    ? null
+    : soft(need === 1 ? 'No free villager can reach this' : `Needs ${need} free villagers nearby`);
 
 // --- Network / placement -----------------------------------------------------
 
@@ -143,15 +135,15 @@ export const checkBuilding = (
   const here = state.structures[tile];
   if (here && here.kind !== 'road') return hard('Tile occupied');
   if (enemyUnitsOn(state, p, tile)) return hard('Enemy troops here');
-  if (!nextToOwnSettlement(world, state, p, tile)) return hard('Must be next to your settlement');
+  if (!world.tiles[tile].neighbors.some((nb) => state.structures[nb])) return hard('Must be next to a road');
   if (!hasTech(state, p, def.requiresTech)) return soft(`Needs ${techDef(def.requiresTech as TechId).name}`);
   if (def.maxPerSettlement !== undefined) {
     const settlements = Object.values(state.structures).filter((s) => s.kind === 'settlement' && s.owner === p).length;
     if (countBuildings(state, p, building) >= settlements * def.maxPerSettlement) {
-      return soft(`Limit: ${def.maxPerSettlement} per settlement`);
+      return hard(def.maxPerSettlement === 1 ? 'One per settlement you own' : `${def.maxPerSettlement} per settlement you own`);
     }
   }
-  return popCheck(state, p, ECONOMY.buildingPop) ?? affordCheck(state, p, def.cost);
+  return affordCheck(state, p, def.cost) ?? villagerCheck(world, state, p, tile, 1);
 };
 
 export const settlementCost = (state: GameState, p: PlayerId): Resources => {
@@ -171,7 +163,7 @@ export const checkSettlement = (world: World, state: GameState, p: PlayerId, til
     if (state.structures[id]?.kind === 'settlement') return hard('Too close to another settlement');
   }
   if (!touchesNetwork(world, state, p, tile, ['road', 'bridge'])) return hard('Must connect to your roads');
-  return popCheck(state, p, ECONOMY.settlementPop) ?? affordCheck(state, p, settlementCost(state, p));
+  return affordCheck(state, p, settlementCost(state, p)) ?? villagerCheck(world, state, p, tile, ECONOMY.settlementPop);
 };
 
 export const checkTrain = (state: GameState, p: PlayerId, tile: number, unit: UnitId): Check => {
@@ -182,7 +174,8 @@ export const checkTrain = (state: GameState, p: PlayerId, tile: number, unit: Un
   if (def.requiresBuilding && !ownsBuilding(state, p, def.requiresBuilding as BuildingId)) {
     return soft(`Needs a ${buildingDef(def.requiresBuilding as BuildingId).name}`);
   }
-  return popCheck(state, p, def.popCost) ?? affordCheck(state, p, def.cost);
+  if (s.villagers < def.popCost) return soft('No free villagers here');
+  return affordCheck(state, p, def.cost);
 };
 
 /** The upgrade available for a building type, if any (e.g. farm → granary). */
@@ -201,6 +194,7 @@ export const checkUpgrade = (state: GameState, p: PlayerId, tile: number): { to:
   if (s?.kind !== 'building' || s.owner !== p) return null;
   const to = upgradeFor(s.building);
   if (!to) return null;
+  if (s.burned) return { to, check: hard('Restore it first') };
   const def = buildingDef(to);
   const check = hasTech(state, p, def.requiresTech) ? affordCheck(state, p, def.cost) : soft(`Needs ${techDef(def.requiresTech as TechId).name}`);
   return { to, check };
@@ -215,6 +209,14 @@ export const disbandValue = (state: GameState, p: PlayerId, tile: number): Resou
   return null;
 };
 
+/** Restore your burned building: one villager from the nearest settlement by road moves back in. */
+export const checkRestore = (world: World, state: GameState, p: PlayerId, tile: number): Check => {
+  const s = state.structures[tile];
+  if (s?.kind !== 'building' || s.owner !== p || !s.burned) return hard('Nothing to restore');
+  if (enemyUnitsOn(state, p, tile)) return hard('Enemy troops here');
+  return villagerCheck(world, state, p, tile, 1);
+};
+
 export const checkResearch = (state: GameState, p: PlayerId, tech: TechId): Check => {
   const player = state.players[p];
   if (player.techs.includes(tech)) return hard('Already known');
@@ -226,7 +228,8 @@ export const checkResearch = (state: GameState, p: PlayerId, tech: TechId): Chec
 export const countBuildings = (state: GameState, p: PlayerId, building: BuildingId) =>
   Object.values(state.structures).filter((s) => s.kind === 'building' && s.owner === p && s.building === building).length;
 
-const ownsBuilding = (state: GameState, p: PlayerId, building: BuildingId) => countBuildings(state, p, building) > 0;
+const ownsBuilding = (state: GameState, p: PlayerId, building: BuildingId) =>
+  Object.values(state.structures).some((s) => s.kind === 'building' && s.owner === p && s.building === building && !s.burned);
 
 // --- Fortifications ------------------------------------------------------------
 
@@ -280,53 +283,31 @@ const isRoadLike = (state: GameState, tile: number) => {
   return kind === 'road' || kind === 'bridge' || kind === 'building';
 };
 
-/** A step that starts or ends off-road ends the stack's movement, and needs an unmoved stack. */
+/** A step that starts or ends off road is slower (TIME.offRoadFactor). */
 export const isOffRoadStep = (state: GameState, from: number, to: number) => !isRoadLike(state, from) || !isRoadLike(state, to);
-
-/** Some of one player's units on one tile, moving together at the slowest one's pace. */
-export interface Stack {
-  tile: number;
-  owner: PlayerId;
-  movesLeft: number;
-  /** Full speed of the slowest member (to tell whether the stack has moved this turn). */
-  fullMoves: number;
-}
-
-export const stackOf = (units: Unit[]): Stack => ({
-  tile: units[0].tile,
-  owner: units[0].owner,
-  movesLeft: Math.min(...units.map((u) => u.movesLeft)),
-  fullMoves: Math.min(...units.map((u) => unitDef(u.type).moves)),
-});
 
 export type MoveKind = 'move' | 'attack';
 
-const enemySettlement = (state: GameState, p: PlayerId, tile: number) => {
+/** Rival troops or a rival settlement on the tile: moving there means a fight or a capture. */
+export const isHostileTile = (state: GameState, p: PlayerId, tile: number) => {
   const s = state.structures[tile];
-  return s?.kind === 'settlement' && s.owner !== p;
+  return enemyUnitsOn(state, p, tile) || (s?.kind === 'settlement' && s.owner !== p);
 };
 
-const checkStep = (world: World, state: GameState, stack: Stack, to: number): NonNullable<Check> | { ok: MoveKind } => {
-  if (stack.movesLeft <= 0) return hard('No moves left');
-  if (!world.tiles[stack.tile].neighbors.includes(to)) return hard('Not adjacent');
-  if (!isTraversable(world, state, to)) return hard('Needs a road');
-  if (isOffRoadStep(state, stack.tile, to) && stack.movesLeft < stack.fullMoves) return hard('Off-road moves are 1 tile per turn');
-  const hostile = enemyUnitsOn(state, stack.owner, to) || enemySettlement(state, stack.owner, to);
-  return { ok: hostile ? 'attack' : 'move' };
-};
-
-/** Can these units (all yours, all on one tile) step to `to` together? */
+/** Can these units (all yours, all on one tile) head for `to` together? Returns the path if so. */
 export const checkMove = (
   world: World,
   state: GameState,
   p: PlayerId,
   units: Unit[],
   to: number,
-): NonNullable<Check> | { ok: MoveKind } => {
+): NonNullable<Check> | { ok: MoveKind; path: number[] } => {
   if (!units.length) return hard('No units');
   if (units.some((u) => u.owner !== p)) return hard('Not your unit');
   if (units.some((u) => u.tile !== units[0].tile)) return hard('Units must share a tile to move together');
-  return checkStep(world, state, stackOf(units), to);
+  const path = findPath(world, state, units[0].tile, to);
+  if (!path) return hard('No road there');
+  return { ok: isHostileTile(state, p, to) ? 'attack' : 'move', path };
 };
 
 export interface Reach {
@@ -335,33 +316,26 @@ export interface Reach {
   path: number[];
 }
 
-/** Every tile these units can move to (or attack) together this turn, with the path to get there. */
+/** Every tile these units can travel to (or attack) along roads, with the path to get there. */
 export const reachableTiles = (world: World, state: GameState, units: Unit[]): Map<number, Reach> => {
   const out = new Map<number, Reach>();
   if (!units.length) return out;
-  const start = stackOf(units);
-  const bestMoves = new Map<number, number>([[start.tile, start.movesLeft]]);
-  const queue: { stack: Stack; path: number[] }[] = [{ stack: start, path: [] }];
+  const p = units[0].owner;
+  const start = units[0].tile;
+  const prev = new Map<number, number>([[start, -1]]);
+  const queue = [start];
   for (let qi = 0; qi < queue.length; qi++) {
-    const { stack, path: soFar } = queue[qi];
-    for (const nb of world.tiles[stack.tile].neighbors) {
-      const r = checkStep(world, state, stack, nb);
-      if ('reason' in r) continue;
-      const path = [...soFar, nb];
-      if (r.ok === 'attack') {
-        if (!out.has(nb)) out.set(nb, { kind: 'attack', path });
-        continue;
-      }
-      const left = isOffRoadStep(state, stack.tile, nb) ? 0 : stack.movesLeft - 1;
-      if ((bestMoves.get(nb) ?? -1) >= left) continue;
-      bestMoves.set(nb, left);
-      if (!out.has(nb) || out.get(nb)!.kind === 'move') out.set(nb, { kind: 'move', path });
-      // Entering an enemy building or fortified hex captures it; stop there.
-      const capture = (ownerOf(state.structures[nb]) ?? stack.owner) !== stack.owner || (state.forts[nb] ?? stack.owner) !== stack.owner;
-      if (left > 0 && !capture) queue.push({ stack: { ...stack, tile: nb, movesLeft: left }, path });
+    const t = queue[qi];
+    for (const nb of world.tiles[t].neighbors) {
+      if (prev.has(nb) || !isTraversable(world, state, nb)) continue;
+      prev.set(nb, t);
+      const path: number[] = [];
+      for (let x = nb; x !== start; x = prev.get(x)!) path.unshift(x);
+      const hostile = isHostileTile(state, p, nb);
+      out.set(nb, { kind: hostile ? 'attack' : 'move', path });
+      if (!hostile) queue.push(nb);
     }
   }
-  out.delete(start.tile);
   return out;
 };
 
@@ -377,39 +351,11 @@ export const battleSetup = (state: GameState, attacker: PlayerId, tile: number) 
   return { defenders, defenderId, fort: fortificationAt(state, tile, defenderId) };
 };
 
-/**
- * The attacker's chance of winning the whole battle. Each round: attacker wins it with p = A / (A + D), where
- * A = attackers' combined power and D = defenders' combined power + fortification; the round's loser loses its
- * weakest unit. Ends when a side has no units. An empty settlement fights with its walls alone: they can't be
- * destroyed, but winning one round against them takes it.
- */
-export const battleWinChance = (attackers: number[], defenders: number[], fort: number): number => {
-  const a = [...attackers].sort((x, y) => y - x);
-  const d = [...defenders].sort((x, y) => y - x);
-  const sum = (xs: number[], n: number) => xs.slice(0, n).reduce((t, x) => t + x, 0);
-  const memo = new Map<string, number>();
-  const wallsOnly = d.length === 0;
-  const f = (i: number, j: number): number => {
-    if (i === 0) return 0;
-    if (j === 0 && !wallsOnly) return 1;
-    const key = `${i},${j}`;
-    const hit = memo.get(key);
-    if (hit !== undefined) return hit;
-    const A = sum(a, i);
-    const D = sum(d, j) + fort;
-    const p = D <= 0 ? 1 : A / (A + D);
-    const win = wallsOnly ? p : p * f(i, j - 1);
-    const result = win + (1 - p) * f(i - 1, j);
-    memo.set(key, result);
-    return result;
-  };
-  return f(a.length, d.length);
-};
-
-/** Win chance for these units attacking `tile`. */
+/** Win chance for these units attacking `tile` (one-on-one duels, see combat.ts). */
 export const attackChance = (state: GameState, units: Unit[], tile: number) => {
   const { defenders, fort } = battleSetup(state, units[0].owner, tile);
-  return battleWinChance(units.map(unitPower), defenders.map(unitPower), fort.defense);
+  if (!defenders.length) return 1;
+  return duelWinChance(units.map(unitPower), defenders.map(unitPower), fort.defense);
 };
 
 // --- Economy -----------------------------------------------------------------
@@ -442,7 +388,7 @@ export const incomeSources = (world: World, state: GameState, p: PlayerId) => {
     if (s.kind === 'settlement') {
       add('Settlement', ECONOMY.settlementYield);
       if (s.capital) add('Capital bonus', ECONOMY.capitalBonus);
-    } else if (s.kind === 'building') {
+    } else if (s.kind === 'building' && !s.burned) {
       const def = buildingDef(s.building);
       add(def.name, buildingOutput(world, Number(tileKey), s.building));
       for (const r of RESOURCES) {
@@ -464,8 +410,6 @@ export const incomeSources = (world: World, state: GameState, p: PlayerId) => {
 
 export const income = (world: World, state: GameState, p: PlayerId) => incomeSources(world, state, p).total;
 
-export const populationCap = (world: World, state: GameState, p: PlayerId) =>
-  Math.max(1, Math.floor(income(world, state, p).food / ECONOMY.foodPerPop));
 
 // --- Victory -----------------------------------------------------------------
 
@@ -490,7 +434,7 @@ export const victoryPoints = (state: GameState, p: PlayerId): VpBreakdown => {
   for (const s of Object.values(state.structures)) {
     if (ownerOf(s) !== p) continue;
     if (s.kind === 'settlement') settlements += VICTORY.perSettlement + (FORTIFICATIONS[s.level - 1].vp ?? 0);
-    if (s.kind === 'building') buildings += buildingDef(s.building).vp ?? 0;
+    if (s.kind === 'building' && !s.burned) buildings += buildingDef(s.building).vp ?? 0;
   }
   const techs = state.players[p].techs.reduce((sum, t) => sum + (techDef(t).vp ?? 0), 0);
   const largestArmy = largestArmyHolder(state) === p ? VICTORY.largestArmy.vp : 0;

@@ -55,3 +55,20 @@ export const PUFFS = {
   color: '#e9e6e0',
   opacity: 0.95,
 };
+
+export const VISUALS = {
+  /** Frame-rate cap: the world is always moving now, so this bounds battery use. */
+  fps: 30,
+};
+
+export const TORCHES = {
+  /** Unit torches lighting the ground (shader lights). */
+  max: 48,
+  /** Torches nearest the screen center that also cast real shadows, when zoomed in (fewer on phones). */
+  shadows: 4,
+  shadowsTouch: 2,
+  /** Torch shadows only when the camera is closer than this × planet radius. */
+  shadowZoom: 2.2,
+  /** How far torchlight reaches, in tile sizes. */
+  radius: 1.6,
+};

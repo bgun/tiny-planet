@@ -39,4 +39,14 @@ describe('map generation', () => {
     expect(counts.iceMountain ?? 0).toBeGreaterThan(10);
     expect(counts.mountain).toBeGreaterThan(30);
   });
+
+  it('starts both capitals within 60° of longitude, well apart', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const world = generateWorld(seed);
+      const [a, b] = world.starts.map((t) => Math.atan2(world.tiles[t].center[2], world.tiles[t].center[0]));
+      const diff = Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) * (180 / Math.PI);
+      expect(diff, `seed ${seed}`).toBeLessThanOrEqual(60);
+      expect(walkDistances(world.tiles, world.starts[0])[world.starts[1]], `seed ${seed}`).toBeGreaterThanOrEqual(8);
+    }
+  });
 });

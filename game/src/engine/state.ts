@@ -1,5 +1,6 @@
 import { ECONOMY, PLAYER_COLORS, RESOURCES, type BuildingId, type Resource, type Resources, type TechId, type UnitId } from '../rules';
 import type { World } from './mapgen';
+import { sunPhaseFor } from './sun';
 
 export type PlayerId = 0 | 1;
 
@@ -9,31 +10,64 @@ export interface PlayerState {
   color: string;
   isAI: boolean;
   resources: Record<Resource, number>;
-  /** Total people. Settlements, buildings and units tie some of them up (see `employedPop`). */
-  population: number;
   techs: TechId[];
   researching: TechId | null;
+  /** Research seconds banked per tech (kept when switching). */
+  research: Partial<Record<TechId, number>>;
 }
 
 /** Roads and bridges belong to nobody: anyone can use and extend them. */
 export type Structure =
   | { kind: 'road' }
   | { kind: 'bridge' }
-  /** `paid` = what was spent on it (for disband refunds). `level` indexes FORTIFICATIONS (1 = plain settlement). */
-  | { kind: 'settlement'; owner: PlayerId; capital: boolean; paid: Resources; level: number }
-  | { kind: 'building'; owner: PlayerId; building: BuildingId };
+  /**
+   * `paid` = what was spent on it (for disband refunds). `level` indexes FORTIFICATIONS (1 = plain settlement).
+   * `villagers` = free people living here; `growth` = seconds toward the next one.
+   */
+  | { kind: 'settlement'; owner: PlayerId; capital: boolean; paid: Resources; level: number; villagers: number; growth: number }
+  /** A burned building produces nothing and has no worker until restored. */
+  | {
+      kind: 'building';
+      owner: PlayerId;
+      building: BuildingId;
+      burned?: boolean;
+      burnedAt?: number;
+      /** Being set on fire right now (burns after WOLVES.burnTime unless the arsonist leaves). */
+      burning?: { by: PlayerId | 'wolf'; since: number };
+    };
 
 export interface Unit {
   id: number;
   owner: PlayerId;
   type: UnitId;
   tile: number;
-  movesLeft: number;
+  /** Tiles still to walk, next first. Empty = standing still. */
+  path: number[];
+  /** 0–1 through the step to path[0]. */
+  progress: number;
+  /** Seconds the current step takes (the stack's pace, off-road steps slower). */
+  stepTime: number;
+  /** Pace of the current order in tiles per minute (the stack's slowest member). */
+  speed: number;
+}
+
+/** A wolf: neutral, roams the dark, burns unguarded buildings. Frozen and hidden while its tile is in daylight. */
+export interface Wolf {
+  id: number;
+  tile: number;
+  /** Tiles still to walk, next first. */
+  path: number[];
+  /** 0–1 through the step to path[0]. */
+  progress: number;
+  /** The building it's hunting, if any. */
+  target: number | null;
+  /** Driven off by troops: heading away, not hunting. */
+  fleeing: boolean;
 }
 
 export interface LogEntry {
-  turn: number;
-  player: PlayerId;
+  time: number;
+  player: PlayerId | null;
   text: string;
 }
 
@@ -44,16 +78,11 @@ export interface IncomeSource {
   output: Record<Resource, number>;
 }
 
-/** What happened at the start of a player's turn: shown as a card. */
-export interface TurnReport {
+/** One production beat's income for a player (shown as a toast). */
+export interface BeatReport {
   player: PlayerId;
-  turn: number;
+  time: number;
   gained: Record<Resource, number>;
-  sources: IncomeSource[];
-  population: { before: number; after: number; cap: number; free: number };
-  /** VP at the start of this turn vs. at the start of the player's previous turn. */
-  vp: { before: number; after: number };
-  discovered: TechId | null;
 }
 
 export interface BattleSide {
@@ -66,7 +95,7 @@ export interface BattleSide {
 /** One battle, resolved in a single move, for the results card. */
 export interface BattleReport {
   id: number;
-  turn: number;
+  time: number;
   tile: number;
   attacker: BattleSide;
   /** null player = an empty enemy settlement fighting with its walls alone. */
@@ -86,9 +115,13 @@ export interface BattleReport {
 export interface GameState {
   seed: number;
   n: number;
-  turn: number;
-  maxTurns: number;
-  current: PlayerId;
+  /** Seconds since the game started. */
+  time: number;
+  maxDays: number;
+  /** Production beats paid so far. */
+  beats: number;
+  /** Sun angle at time 0 (radians), so both capitals start in morning light. */
+  sunPhase: number;
   players: [PlayerState, PlayerState];
   /** Keyed by tile id. One structure per tile. */
   structures: Record<number, Structure>;
@@ -96,19 +129,23 @@ export interface GameState {
   forts: Record<number, PlayerId>;
   units: Unit[];
   nextUnitId: number;
+  wolves: Wolf[];
+  nextWolfId: number;
+  /** Wolves that have appeared so far (one per day). */
+  wolvesSpawned: number;
   /** RNG state for combat; advanced deterministically. */
   rng: number;
   log: LogEntry[];
   /** Recent battles, newest last (capped). */
   battles: BattleReport[];
   nextBattleId: number;
-  /** Latest start-of-turn report per player. */
-  reports: [TurnReport | null, TurnReport | null];
+  /** Latest production beat per player. */
+  lastBeat: [BeatReport | null, BeatReport | null];
   status: 'playing' | 'ended';
 }
 
 export interface NewGameOptions {
-  maxTurns: number;
+  maxDays: number;
   players: [{ name: string; isAI: boolean }, { name: string; isAI: boolean }];
 }
 
@@ -123,9 +160,9 @@ export const createInitialState = (world: World, opts: NewGameOptions): GameStat
       color: PLAYER_COLORS[i],
       isAI: p.isAI,
       resources: zeroResources(),
-      population: ECONOMY.startingPopulation,
       techs: [],
       researching: null,
+      research: {},
     }),
   ) as [PlayerState, PlayerState];
 
@@ -134,28 +171,40 @@ export const createInitialState = (world: World, opts: NewGameOptions): GameStat
   let nextUnitId = 1;
   world.starts.forEach((tile, i) => {
     const owner = i as PlayerId;
-    structures[tile] = { kind: 'settlement', owner, capital: true, paid: {}, level: 1 };
+    structures[tile] = {
+      kind: 'settlement',
+      owner,
+      capital: true,
+      paid: {},
+      level: 1,
+      villagers: ECONOMY.startingPopulation - ECONOMY.startingUnits.length,
+      growth: 0,
+    };
     for (const type of ECONOMY.startingUnits) {
-      units.push({ id: nextUnitId++, owner, type, tile, movesLeft: 0 });
+      units.push({ id: nextUnitId++, owner, type, tile, path: [], progress: 0, stepTime: 0, speed: 0 });
     }
   });
 
   return {
     seed: world.seed,
     n: world.n,
-    turn: 1,
-    maxTurns: opts.maxTurns,
-    current: 0,
+    time: 0,
+    maxDays: opts.maxDays,
+    beats: 0,
+    sunPhase: sunPhaseFor(world),
     players,
     structures,
     forts: {},
     units,
     nextUnitId,
+    wolves: [],
+    nextWolfId: 1,
+    wolvesSpawned: 0,
     rng: world.seed ^ 0x5eed,
     log: [],
     battles: [],
     nextBattleId: 1,
-    reports: [null, null],
+    lastBeat: [null, null],
     status: 'playing',
   };
 };
