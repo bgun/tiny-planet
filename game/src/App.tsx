@@ -10,12 +10,21 @@ import { MainMenu } from './ui/MainMenu';
 import { TechPanel } from './ui/TechPanel';
 import { TilePanel } from './ui/TilePanel';
 import { useGame } from './ui/useGame';
+import { TutorialCard } from './ui/tutorial/TutorialCard';
+import { useTutorial } from './ui/tutorial/useTutorial';
 
 export default function App() {
   const game = useGame();
   const [menuOpen, setMenuOpen] = useState(true);
   const [techOpen, setTechOpen] = useState(false);
   const { session, setPaused } = game;
+  // The tutorial runs until it's finished, skipped, or you open the menu; the game then carries on as an ordinary one.
+  const [tutorialOn, setTutorialOn] = useState(false);
+  const tutorial = useTutorial(game, tutorialOn && !menuOpen, () => setTutorialOn(false));
+  const openMenu = () => {
+    setTutorialOn(false);
+    setMenuOpen(true);
+  };
   // Dev-only handle so scripts (and Claude) can drive the game in a browser.
   if (import.meta.env.DEV) (window as unknown as { __tp: unknown }).__tp = game;
 
@@ -25,6 +34,10 @@ export default function App() {
   const inGame = !!session && !menuOpen;
   useEffect(() => {
     document.documentElement.classList.toggle('in-game', inGame);
+    // The menu's turning-planet video (index.html) only plays while it's showing.
+    const video = document.getElementById('planet-bg') as HTMLVideoElement | null;
+    if (inGame) video?.pause();
+    else video?.play().catch(() => {});
   }, [inGame]);
 
   if (!session || menuOpen) {
@@ -34,6 +47,7 @@ export default function App() {
         onResume={() => setMenuOpen(false)}
         onStart={(cfg) => {
           game.newGame(cfg);
+          setTutorialOn(!!cfg.tutorial);
           setMenuOpen(false);
         }}
       />
@@ -57,7 +71,18 @@ export default function App() {
         onTileTap={game.onTileTap}
       />
 
-      <Hud session={session} game={game} onMenu={() => setMenuOpen(true)} />
+      <Hud session={session} game={game} onMenu={openMenu} />
+
+      {tutorial.step && state.status === 'playing' && (
+        <TutorialCard
+          step={tutorial.step}
+          index={tutorial.index}
+          total={tutorial.total}
+          onNext={tutorial.next}
+          onSkip={tutorial.skip}
+          onMenu={openMenu}
+        />
+      )}
 
       {game.toast && (
         <div className="pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top)+12rem)] flex justify-center">
@@ -117,7 +142,7 @@ export default function App() {
       )}
       {game.battle && <BattleCard state={state} battle={game.battle} me={game.me} nameOf={game.nameOf} onClose={game.dismissBattle} />}
       {techOpen && <TechPanel session={session} game={game} onClose={() => setTechOpen(false)} />}
-      {state.status === 'ended' && <GameOver session={session} game={game} onNewGame={() => setMenuOpen(true)} />}
+      {state.status === 'ended' && <GameOver session={session} game={game} onNewGame={openMenu} />}
     </div>
   );
 }

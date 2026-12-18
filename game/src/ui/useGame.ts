@@ -8,7 +8,7 @@ import { createInitialState, type BattleReport, type GameState, type PlayerId } 
 import { TIME } from '../rules';
 import { tickClock } from '../render/clock';
 import type { TileMark } from '../render/Highlights';
-import type { FocusRequest } from '../render/Scene';
+import { INTRO_SECONDS, type FocusRequest } from '../render/Scene';
 
 export interface Session {
   world: World;
@@ -18,6 +18,8 @@ export interface Session {
 export interface NewGameConfig {
   seed: number;
   maxDays: number | null;
+  /** A tutorial game (see engine createInitialState and ui/tutorial). */
+  tutorial?: boolean;
 }
 
 /** At most this many simulation steps per animation frame (catching up after a hiccup). */
@@ -35,7 +37,11 @@ export const useGame = () => {
   /** The clock stops while the main menu is open, or when the player pauses. */
   const [paused, setPaused] = useState(true);
   const [userPaused, setUserPaused] = useState(false);
-  const stopped = paused || userPaused;
+  /** The tutorial holds the clock while a card waits for you. */
+  const [hold, setHold] = useState(false);
+  /** Extra tile highlights (the tutorial's target). */
+  const [extraMarks, setExtraMarks] = useState<TileMark[]>([]);
+  const stopped = paused || userPaused || hold;
   const me: PlayerId = 0;
 
   const sessionRef = useRef<Session | null>(null);
@@ -75,10 +81,11 @@ export const useGame = () => {
   }, [stopped, setSession]);
 
   const newGame = useCallback(
-    ({ seed, maxDays }: NewGameConfig) => {
+    ({ seed, maxDays, tutorial }: NewGameConfig) => {
       const world = generateWorld(seed);
       const state = createInitialState(world, {
         maxDays,
+        tutorial,
         players: [
           { name: 'You', isAI: false },
           { name: 'AI', isAI: true },
@@ -87,9 +94,13 @@ export const useGame = () => {
       setSession({ world, state });
       setUserPaused(false);
       setSeenBattle(0);
-      setSelected(world.starts[me]);
       setMovingUnits(null);
-      setFocus({ tile: world.starts[me], nonce: Date.now() });
+      // The opening shot zooms in on the capital; its panel opens once the shot lands (unless you've tapped something).
+      setSelected(null);
+      setFocus({ tile: world.starts[me], nonce: Date.now(), intro: true });
+      window.setTimeout(() => {
+        if (sessionRef.current?.world === world) setSelected((cur) => cur ?? world.starts[me]);
+      }, INTRO_SECONDS * 1000);
     },
     [me, setSession],
   );
@@ -138,7 +149,7 @@ export const useGame = () => {
     return units.length ? { units, tiles: reachableTiles(cur.world, cur.state, units) } : null;
   }, [reachKey, movingUnits]);
 
-  const marks = useMemo((): TileMark[] => {
+  const reachMarks = useMemo((): TileMark[] => {
     const cur = sessionRef.current;
     if (!reach || !cur) return [];
     return [...reach.tiles].map(([tile, r]) => ({
@@ -146,6 +157,7 @@ export const useGame = () => {
       color: r.kind === 'move' ? '#4ade80' : attackChance(cur.state, reach.units, tile) >= 0.5 ? '#f97316' : '#ef4444',
     }));
   }, [reach]);
+  const marks = useMemo(() => (extraMarks.length ? [...reachMarks, ...extraMarks] : reachMarks), [reachMarks, extraMarks]);
 
   /** Send the selected unit(s) toward `tile`, or after the wolf on it. */
   const moveTo = useCallback(
@@ -220,6 +232,8 @@ export const useGame = () => {
     setPaused,
     userPaused,
     setUserPaused,
+    setHold,
+    setExtraMarks,
     newGame,
     quit,
     dispatch,
