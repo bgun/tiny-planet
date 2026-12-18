@@ -22,10 +22,17 @@ export const totalPop = (state: GameState, p: PlayerId) => {
   return n;
 };
 
-/** How many people the player's food income can feed. */
-export const popCap = (world: World, state: GameState, p: PlayerId) =>
-  settlementsOf(state, p).reduce((n, [, s]) => n + ECONOMY.settlementFeeds + (s.capital ? ECONOMY.capitalFeedsExtra : 0), 0) +
+/** How many people the player's settlements can house. */
+export const housing = (state: GameState, p: PlayerId) =>
+  settlementsOf(state, p).reduce((n, [, s]) => n + (s.capital ? ECONOMY.capitalHousing : ECONOMY.settlementHousing), 0);
+
+/** How many people the player's food can feed: the capital's own, plus food income. */
+export const foodCap = (world: World, state: GameState, p: PlayerId) =>
+  (settlementsOf(state, p).some(([, s]) => s.capital) ? ECONOMY.capitalFeeds : 0) +
   Math.floor(income(world, state, p).food / ECONOMY.foodPerPop);
+
+/** The most people a player can have: the lower of food and housing. */
+export const popCap = (world: World, state: GameState, p: PlayerId) => Math.min(housing(state, p), foodCap(world, state, p));
 
 /** Road distance from `from` to every tile reachable along roads, bridges, buildings and settlements (anyone's). */
 export const roadDistances = (world: World, state: GameState, from: number): Map<number, number> => {
@@ -144,8 +151,10 @@ export const advancePopulation = (world: World, state: GameState) => {
     // Spare food (room under the food limit) speeds growth; worked out about once a second.
     let room: number | null = null;
     if (player.growthRate === undefined || recheck) {
-      room = popCap(world, state, p) - totalPop(state, p);
-      player.growthRate = Math.min(ECONOMY.maxGrowthBoost, 1 + ECONOMY.growthBoostPerSpareFood * Math.max(0, room - 1));
+      const pop = totalPop(state, p);
+      room = popCap(world, state, p) - pop;
+      const spareFood = foodCap(world, state, p) - pop;
+      player.growthRate = Math.min(ECONOMY.maxGrowthBoost, 1 + ECONOMY.growthBoostPerSpareFood * Math.max(0, spareFood - 1));
     }
     for (const [, s] of settlementsOf(state, p)) {
       if (s.growth < ECONOMY.growthSeconds - 1e-6) {
@@ -161,7 +170,7 @@ export const advancePopulation = (world: World, state: GameState) => {
   }
 };
 
-/** At a production beat, a player over the food cap loses one person: a free villager, else a building's worker. */
+/** At a production beat, a player over the food or housing cap loses one person: a free villager, else a building's worker. */
 export const shrinkIfStarving = (world: World, state: GameState, p: PlayerId) => {
   if (totalPop(state, p) <= popCap(world, state, p)) return;
   const towns = settlementsOf(state, p).filter(([, s]) => s.villagers > 0);

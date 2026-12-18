@@ -148,7 +148,7 @@ export const checkBuilding = (
 
 export const settlementCost = (state: GameState, p: PlayerId): Resources => {
   const owned = Object.values(state.structures).filter((s) => s.kind === 'settlement' && s.owner === p).length;
-  const factor = 1 + ECONOMY.settlementCostGrowth * Math.max(0, owned - 1);
+  const factor = ECONOMY.settlementCostFactor ** Math.max(0, owned - 1);
   return Object.fromEntries(
     Object.entries(ECONOMY.settlementCost).map(([r, v]) => [r, Math.ceil((v ?? 0) * factor)]),
   ) as Resources;

@@ -174,12 +174,16 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
           {RESOURCES.map((r) => ICON[r]).join(' ')} Food, wood and ore are stockpiled and paid out at each harvest.
         </p>
         <p>
-          • Each settlement feeds {ECONOMY.settlementFeeds} people by itself (your capital {ECONOMY.settlementFeeds + ECONOMY.capitalFeedsExtra});
-          farms feed the rest.
+          • 🏠 Settlements house your people: {ECONOMY.capitalHousing} in your capital, {ECONOMY.settlementHousing} in each other
+          settlement. Villagers, workers and troops all count.
         </p>
         <p>
-          • 👥 Villagers live in settlements. Each settlement gains one every {ECONOMY.growthSeconds} s (up to {ECONOMY.maxGrowthBoost}× faster when you have plenty of spare food), as long as your food income can feed
-          everyone (one 🌾 per minute each, villagers, workers and troops). If food falls short you lose one per harvest.
+          • 🌾 Your capital feeds {ECONOMY.capitalFeeds} people by itself; farms feed the rest. You can have as many people as
+          the lower of food and housing allows.
+        </p>
+        <p>
+          • 👥 Villagers live in settlements. Each settlement gains one every {ECONOMY.growthSeconds} s (up to {ECONOMY.maxGrowthBoost}× faster when you have plenty of spare food), as long as there's food and housing
+          for them (one 🌾 per minute each). If you're over either limit you lose one per harvest.
         </p>
         <p>
           • A building takes one free villager from the nearest settlement by road, who walks there ({ECONOMY.villagerSpeed} tiles a
@@ -203,8 +207,8 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
           shallows. Built one tile at a time, in any direction.
         </p>
         <p>
-          • <b>Settlement</b> (<ResourceList value={ECONOMY.settlementCost} /> and {ECONOMY.settlementPop} villagers who move in, +{pct(ECONOMY.settlementCostGrowth)}{' '}
-          for each settlement you already have): on land next to your road or bridge, at least {ECONOMY.minSettlementDistance} tiles
+          • <b>Settlement</b> (<ResourceList value={ECONOMY.settlementCost} /> and {ECONOMY.settlementPop} villagers who move in for your second; each one after
+          costs {ECONOMY.settlementCostFactor}× the last): on land next to your road or bridge, at least {ECONOMY.minSettlementDistance} tiles
           from any other settlement.
         </p>
       </Section>

@@ -1,5 +1,5 @@
 import { income } from '../engine/logic';
-import { popCap, settlementsOf, totalPop } from '../engine/population';
+import { foodCap, housing, settlementsOf, totalPop } from '../engine/population';
 import { isDark } from '../engine/sun';
 import { RESOURCES } from '../rules';
 import { dayFraction, dayOf, mmss, nextBeatIn } from './clock';
@@ -61,7 +61,9 @@ export const Hud = ({ session, game, onMenu }: { session: Session; game: GameApi
             👥 <span className="font-semibold">{free}</span>
             <span className="text-slate-400">/{totalPop(state, game.me)}</span>
           </span>
-          <span className="text-2xs text-slate-400">🌾 for {popCap(world, state, game.me)}</span>
+          <span className="text-2xs text-slate-400">
+            🌾{foodCap(world, state, game.me)} 🏠{housing(state, game.me)}
+          </span>
         </span>
         <span className="flex flex-col items-center leading-tight">
           <span>⏱{mmss(nextBeatIn(state.time))}</span>

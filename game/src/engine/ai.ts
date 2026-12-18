@@ -24,7 +24,7 @@ import {
   unitPower,
 } from './logic';
 import { hexDistances, walkDistances, type World } from './mapgen';
-import { popCap, settlementsOf, totalPop } from './population';
+import { foodCap, housing, popCap, settlementsOf, totalPop } from './population';
 import { isDark } from './sun';
 import { ownerOf, type GameState, type PlayerId, type Structure, type Unit } from './state';
 
@@ -105,8 +105,9 @@ const scoreBuilding = (
   const def = buildingDef(b);
   const out = buildingOutput(world, tile, b);
   let score = needWorth(s, p, out) * 2.5 + firstOfItsKind(out, inc);
-  // Every building employs someone; food is what grows population. Score the net effect on people.
-  const netPeople = out.food / ECONOMY.foodPerPop - 1;
+  // Every building employs someone; food grows population only while it's food (not housing) that limits it.
+  const foodRoom = housing(s, p) - foodCap(world, s, p);
+  const netPeople = Math.min(out.food / ECONOMY.foodPerPop, Math.max(0, foodRoom)) - 1;
   score += netPeople * (free <= 2 ? 3 : 1);
   // Don't keep stacking a resource we already hoard.
   for (const r of RESOURCES) score += (def.modifiers?.[r] ?? 0) * inc[r] * VALUE[r] * 2;
@@ -143,7 +144,7 @@ const pickEconomyAction = (
   const front = frontier(world, s, p);
   const settlements = settlementTiles(s);
   const inc = income(world, s, p);
-  const foodLimited = totalPop(s, p) >= Math.floor(inc.food / ECONOMY.foodPerPop) - 1;
+  const foodLimited = totalPop(s, p) >= foodCap(world, s, p) - 1;
   // Hex distance from any settlement (only near ones matter).
   const townDist = new Map<number, number>();
   for (const st of settlements) {
@@ -168,6 +169,8 @@ const pickEconomyAction = (
   const siteInReach = siteChecks.some((c) => !c || c.soft);
   const free = freeVillagers(s, p);
   const ownBuildings = Object.values(s.structures).filter((st) => st.kind === 'building' && st.owner === p).length;
+  // Another worker would leave too little room under housing for settlers.
+  const houseTight = totalPop(s, p) - free + 1 + ECONOMY.settlementPop > housing(s, p);
   const ownSettlementNear = (tile: number) =>
     world.tiles[tile].neighbors.filter((nb) => s.structures[nb]?.kind === 'settlement' && s.structures[nb].owner === p);
 
@@ -186,11 +189,19 @@ const pickEconomyAction = (
     for (const b of Object.keys(BUILDINGS) as BuildingId[]) {
       if (!checkBuilding(world, s, p, tile, b) && !blocksExit()) {
         let score = scoreBuilding(world, s, p, tile, b, inc, free);
+        const out = buildingOutput(world, tile, b);
+        // Starting a resource we earn none of (ore, usually) is never put off: settling needs all three.
+        const essential = firstOfItsKind(out, inc) > 0;
         // Farms are exempt from saving up for a settlement only while food actually limits growth.
-        const feeds = buildingOutput(world, tile, b).food > 0 && foodLimited;
-        if (siteWaiting && !feeds && free - 1 < ECONOMY.settlementPop) score -= 8;
+        const feeds = out.food > 0 && foodLimited;
+        const saving = !essential && free - 1 < ECONOMY.settlementPop;
+        if (saving && siteWaiting && !feeds) score -= 8;
         // Plenty of buildings already: hold villagers back for a new settlement.
-        if (siteInReach && free - 1 < ECONOMY.settlementPop && ownBuildings >= 4 * settlementTiles(s, p).length) score -= 6;
+        if (saving && siteInReach && ownBuildings >= 4 * settlementTiles(s, p).length) score -= 6;
+        // Housing nearly full: a new settlement is the only way to grow, so keep villagers (and room) for one.
+        if (saving && houseTight) score -= 8;
+        // Ore pays for roads and settlements: get some coming in before the capital fills up.
+        if (inc.ore <= 0 && ownBuildings >= 3 && !(out.ore > 0)) score -= 10;
         candidates.push({ action: { type: 'buildBuilding', tile, building: b }, score });
       }
     }
@@ -462,10 +473,19 @@ const moveUnits = (world: World, state: GameState, p: PlayerId): GameState => {
 const disbandIfStuck = (world: World, s: GameState, p: PlayerId): GameState => {
   const free = freeVillagers(s, p);
   if (free >= ECONOMY.settlementPop || totalPop(s, p) < popCap(world, s, p)) return s;
+  // Let anything already under way finish first (its worker might be the one we need).
+  if (s.workers.some((w) => w.owner === p)) return s;
+  if (Object.values(s.structures).some((st) => st.kind === 'building' && st.owner === p && st.site)) return s;
+  // No ore coming in and none to build roads with: give up a building (and its slot) for a quarry.
+  const noOre = income(world, s, p).ore <= 0 && s.players[p].resources.ore < (ECONOMY.roadCost.ore ?? 0) && free === 0;
   const front = frontier(world, s, p);
-  if (!front.some((t) => checkSettlement(world, s, p, t)?.reason.includes('villagers'))) return s;
+  // Housing full, the next settlement affordable, but too few free people to found it.
+  const cost = nextSettlementCost(s, p);
+  const affordable = RESOURCES.every((r) => s.players[p].resources[r] >= (cost[r] ?? 0));
+  const housed = totalPop(s, p) >= housing(s, p) && affordable;
+  if (!noOre && !housed && !front.some((t) => checkSettlement(world, s, p, t)?.reason.includes('villagers'))) return s;
   const victim = Object.entries(s.structures)
-    .filter(([k, st]) => ownerOf(st) === p && st.kind === 'building' && buildingOutput(world, Number(k), st.building).food === 0)
+    .filter(([k, st]) => ownerOf(st) === p && st.kind === 'building' && !st.site && buildingOutput(world, Number(k), st.building).food === 0)
     .map(([k, st]) => ({ tile: Number(k), value: st.kind === 'building' ? scoreBuilding(world, s, p, Number(k), st.building) : 0 }))
     .sort((a, b) => a.value - b.value)[0];
   return victim ? (tryApply(world, s, p, { type: 'disband', tile: victim.tile }) ?? s) : s;

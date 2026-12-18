@@ -31,9 +31,12 @@ describe('rule tables', () => {
     expect('philosophy' in TECHS).toBe(false);
     for (const def of [...Object.values(BUILDINGS), ...Object.values(TECHS), ...FORTIFICATIONS]) expect('vp' in def).toBe(false);
   });
-  it('makes roads cost ore and settlements feed 3', () => {
+  it('makes roads cost ore; settlements house people, only the capital feeds', () => {
     expect(ECONOMY.roadCost).toEqual({ wood: 1, ore: 1 });
-    expect(ECONOMY.settlementFeeds).toBe(3);
+    expect(ECONOMY.capitalFeeds).toBe(5);
+    expect(ECONOMY.capitalHousing).toBe(10);
+    expect(ECONOMY.settlementHousing).toBe(6);
+    expect(ECONOMY.settlementCost).toEqual({ food: 10, wood: 10, ore: 10 });
     expect(ECONOMY.startingPopulation).toBe(5);
   });
 });

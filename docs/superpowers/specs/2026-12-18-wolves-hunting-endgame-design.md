@@ -85,3 +85,16 @@ updated sweep (below) and adjust then.
   from the nearest settlement and works 10 s.
 - Balance sweep (AI vs AI, 15 days): both sides snowball to 30–45 settlements and games end on the time limit; nobody
   conquers. Settlements feeding people + growing villagers + cheap placement form a loop to rein in next.
+
+## Rebalance: housing and rare settlements (Ben, 2026-12-18)
+
+Settlements are forts and places to raise units, not population engines; a game should stay small enough to manage.
+
+- **Housing caps people.** Capital houses 10, every other settlement 6 (villagers, workers and troops all count).
+  People are capped by the lower of food and housing; over either, one leaves per harvest.
+- **Only the capital feeds anyone** (5); farms feed the rest. Spare food still speeds growth.
+- **Settlements cost all three resources and get much pricier:** 2nd 10 food/wood/ore, then ×2.5 each (25, 63, 157…).
+- AI: values farms only while food (not housing) limits it, builds a quarry before its 4th building, keeps room and
+  villagers to settle when housing is nearly full, and gives up a building when it's stuck with no ore or no room.
+- AI-vs-AI (6 seeds, 12 days): 1–6 settlements per side (mostly 3–5), 10–40 people, 2–10 units; some conquests.
+  Some AIs still stall on one settlement on cramped starts.
