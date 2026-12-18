@@ -1,7 +1,7 @@
 import { checkResearch, techDef } from '../engine/logic';
 import { researchLeft, researchRate } from '../engine/research';
 import { mmss } from './clock';
-import { TECHS, type TechId } from '../rules';
+import { RESEARCH, TECHS, type TechId } from '../rules';
 import type { GameApi, Session } from './useGame';
 
 export const TechPanel = ({ session, game, onClose }: { session: Session; game: GameApi; onClose: () => void }) => {
@@ -25,7 +25,7 @@ export const TechPanel = ({ session, game, onClose }: { session: Session; game: 
         </div>
         <p className="mb-3 text-xs text-slate-400">
           One tech at a time; switching keeps what you've done. There isn't time for all of them, so choose.
-          {rate > 1 ? ` Libraries: ${Math.round((rate - 1) * 100)}% faster.` : ''}
+          {rate > RESEARCH.baseRate ? ` Libraries: ${Math.round((rate / RESEARCH.baseRate - 1) * 100)}% faster.` : ''}
         </p>
         <div className="space-y-2">
           {techs.map((t) => {

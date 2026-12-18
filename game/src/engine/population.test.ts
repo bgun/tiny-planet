@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { act, landPath, rich, runFor, setup } from './testkit';
 import { hexDistances, isWalkable } from './mapgen';
-import { foodCap, housing, popCap, totalPop } from './population';
+import { checkVillager, foodCap, foodUpkeep, housing, popCap, totalPop } from './population';
 import { income, settlementCost } from './logic';
-import { ECONOMY } from '../rules';
+import { ECONOMY, TIME } from '../rules';
 import type { GameState, Structure } from './state';
 
 const settlementAt = (s: GameState, tile: number) => {
@@ -22,54 +22,92 @@ const twoTowns = (dist = 6) => {
   const path = landPath(world, a, far);
   const s = rich(state);
   for (const t of path.slice(1, -1)) s.structures[t] = { kind: 'road' };
-  s.structures[far] = { kind: 'settlement', owner: 0, capital: false, paid: {}, villagers: 2, growth: 0 } as Structure;
+  s.structures[far] = { kind: 'settlement', owner: 0, capital: false, paid: {}, villagers: 2 } as Structure;
   settlementAt(s, a).villagers = 2;
   return { world, s, a, b: far, path };
 };
 
 describe('population lives in settlements', () => {
-  it('starts with 4 villagers, no settlement income, and food for exactly its 5 people from the capital', () => {
+  it('starts with 4 villagers, no settlement income, and its 5 people fed by the capital alone', () => {
     const { world, state } = setup();
     expect(settlementAt(state, world.starts[0]).villagers).toBe(4);
     expect(income(world, state, 0)).toEqual({ food: 0, wood: 0, ore: 0 });
-    expect(popCap(world, state, 0)).toBe(5);
+    expect(foodUpkeep(state, 0)).toBe(0);
+    // Only housing limits people now; food income says how many you can feed without eating into stores.
+    expect(popCap(world, state, 0)).toBe(10);
     const s = structuredClone(state);
     const plains = world.tiles.find((t) => t.terrain === 'plains' && !s.structures[t.id])!;
     s.structures[plains.id] = { kind: 'building', owner: 0, building: 'farm' };
-    expect(popCap(world, s, 0)).toBe(8);
+    // A plains farm (3 food a beat) feeds one more person at 2 food each.
+    expect(foodCap(world, s, 0)).toBe(6);
   });
 
-  it('grows one villager every ECONOMY.growthSeconds (30 s) while under the food cap, then pauses at the cap', () => {
-    const { world, state: start } = setup();
-    const cap = world.starts[0];
-    // A plains farm (+3 food): food for 5 + 3 = 8; warrior + farmer + 5 villagers = 7, so room for one more.
-    const state = structuredClone(start);
-    const plains = world.tiles.find((t) => t.terrain === 'plains' && !state.structures[t.id])!;
-    state.structures[plains.id] = { kind: 'building', owner: 0, building: 'farm' };
-    settlementAt(state, cap).villagers = 5;
-    const v0 = settlementAt(state, cap).villagers;
-    expect(ECONOMY.growthSeconds).toBe(30);
-    expect(totalPop(state, 0)).toBeLessThan(popCap(world, state, 0));
-    expect(settlementAt(runFor(world, state, 29.9), cap).villagers).toBe(v0);
-    const s1 = runFor(world, state, 30.05);
-    expect(settlementAt(s1, cap).villagers).toBe(v0 + 1);
-    expect(totalPop(s1, 0)).toBe(popCap(world, s1, 0));
-    const s2 = runFor(world, s1, 120);
-    expect(settlementAt(s2, cap).villagers).toBe(v0 + 1);
+  it('feeds everyone beyond the capital’s own 5 from the stores: ECONOMY.foodPerPop (2) each per beat', () => {
+    const { world, state } = setup();
+    const s = structuredClone(state);
+    s.wolves = [];
+    settlementAt(s, world.starts[0]).villagers += 3;
+    s.players[0].resources.food = 20;
+    expect(ECONOMY.foodPerPop).toBe(2);
+    expect(foodUpkeep(s, 0)).toBe(6);
+    const one = runFor(world, s, TIME.beat + 0.05);
+    expect(one.players[0].resources.food).toBe(14);
+    expect(totalPop(one, 0)).toBe(totalPop(s, 0));
+    expect(runFor(world, s, 2 * TIME.beat + 0.05).players[0].resources.food).toBe(8);
   });
 
-  it('grows up to 3× faster with lots of spare food', () => {
+  it('loses a person each beat the stores can’t feed everyone, and the food runs out', () => {
+    const { world, state } = setup();
+    const s = structuredClone(state);
+    s.wolves = [];
+    settlementAt(s, world.starts[0]).villagers += 3;
+    s.players[0].resources.food = 2;
+    const one = runFor(world, s, TIME.beat + 0.05);
+    expect(one.players[0].resources.food).toBe(0);
+    expect(totalPop(one, 0)).toBe(totalPop(s, 0) - 1);
+  });
+
+  it('never grows villagers by itself', () => {
     const { world, state } = setup();
     const cap = world.starts[0];
     const s = structuredClone(state);
-    // Plenty of farms: far more food than people (and room in the capital's housing).
-    const plains = world.tiles.filter((t) => t.terrain === 'plains' && !s.structures[t.id]).slice(0, 6);
-    for (const t of plains) s.structures[t.id] = { kind: 'building', owner: 0, building: 'farm' };
-    settlementAt(s, cap).villagers = 0;
-    expect(foodCap(world, s, 0) - totalPop(s, 0)).toBeGreaterThan(10);
+    const plains = world.tiles.find((t) => t.terrain === 'plains' && !s.structures[t.id])!;
+    s.structures[plains.id] = { kind: 'building', owner: 0, building: 'farm' };
+    s.wolves = [];
     const v0 = settlementAt(s, cap).villagers;
-    expect(settlementAt(runFor(world, s, 9.5), cap).villagers).toBe(v0);
-    expect(settlementAt(runFor(world, s, 10.5), cap).villagers).toBe(v0 + 1);
+    expect(settlementAt(runFor(world, s, 120), cap).villagers).toBe(v0);
+  });
+
+  it('sells a new villager for 8 food while food and housing allow', () => {
+    const { world, state: start } = setup();
+    const cap = world.starts[0];
+    // A plains farm (+3 food): food for 5 + 3 = 8; warrior + farmer + 4 villagers = 6, so room for two more.
+    const state = structuredClone(start);
+    const plains = world.tiles.find((t) => t.terrain === 'plains' && !state.structures[t.id])!;
+    state.structures[plains.id] = { kind: 'building', owner: 0, building: 'farm' };
+    state.players[0].resources.food = 20;
+    expect(ECONOMY.villagerCost).toEqual({ food: 8 });
+    const v0 = settlementAt(state, cap).villagers;
+    const one = act(world, state, 0, { type: 'newVillager', tile: cap });
+    expect(settlementAt(one, cap).villagers).toBe(v0 + 1);
+    expect(one.players[0].resources.food).toBe(12);
+    // Short of food to pay with.
+    const broke = structuredClone(one);
+    broke.players[0].resources.food = 7;
+    expect(checkVillager(world, broke, 0, cap)?.soft).toBe(true);
+    // Beyond what food income feeds: allowed, the stores pay.
+    const fed = structuredClone(one);
+    settlementAt(fed, cap).villagers += foodCap(world, fed, 0) - totalPop(fed, 0);
+    fed.players[0].resources.food = 20;
+    expect(checkVillager(world, fed, 0, cap)).toBeNull();
+    // At the housing limit: no more, however much food is banked.
+    const full = structuredClone(one);
+    settlementAt(full, cap).villagers += popCap(world, full, 0) - totalPop(full, 0);
+    full.players[0].resources.food = 99;
+    expect(checkVillager(world, full, 0, cap)?.soft).toBe(true);
+    expect(() => act(world, full, 0, { type: 'newVillager', tile: cap })).toThrow();
+    // Only at your own settlements.
+    expect(checkVillager(world, one, 0, world.starts[1])?.soft).toBe(false);
   });
 
   it('caps people at housing: the capital houses 10 however much food there is', () => {
@@ -80,7 +118,7 @@ describe('population lives in settlements', () => {
     expect(housing(s, 0)).toBe(10);
     expect(popCap(world, s, 0)).toBe(10);
     settlementAt(s, world.starts[0]).villagers = 20;
-    expect(settlementAt(runFor(world, s, 60), world.starts[0]).villagers).toBe(20 - 1);
+    expect(settlementAt(runFor(world, s, TIME.beat), world.starts[0]).villagers).toBe(20 - 1);
   });
 
   it('other settlements house 6 more but feed nobody', () => {
@@ -88,13 +126,13 @@ describe('population lives in settlements', () => {
     expect(housing(s, 0)).toBe(16);
     const noFarms = structuredClone(s);
     for (const [t, st] of Object.entries(noFarms.structures)) if (st.kind === 'building') delete noFarms.structures[Number(t)];
-    expect(popCap(world, noFarms, 0)).toBe(ECONOMY.capitalFeeds);
+    expect(foodCap(world, noFarms, 0)).toBe(ECONOMY.capitalFeeds);
   });
 
   it('trains a unit from that settlement’s villagers', () => {
     const { world, state } = setup();
     const cap = world.starts[0];
-    const s = act(world, state, 0, { type: 'train', tile: cap, unit: 'warrior' });
+    const s = act(world, rich(state), 0, { type: 'train', tile: cap, unit: 'warrior' });
     expect(settlementAt(s, cap).villagers).toBe(settlementAt(state, cap).villagers - 1);
     expect(s.units.filter((u) => u.tile === cap && u.owner === 0)).toHaveLength(2);
   });
@@ -117,12 +155,15 @@ describe('population lives in settlements', () => {
     expect(settlementAt(next, site).villagers).toBe(3);
   });
 
-  it('returns a disbanded unit’s villager to the nearest settlement', () => {
+  it('refunds half a disbanded unit’s cost, but the soldier leaves (no cheap villagers)', () => {
     const { world, s, b, path } = twoTowns(6);
     const unit = s.units.find((u) => u.owner === 0)!;
     unit.tile = path[path.length - 2];
+    const food = s.players[0].resources.food;
     const next = act(world, s, 0, { type: 'disbandUnit', unitId: unit.id });
-    expect(settlementAt(next, b).villagers).toBe(3);
+    expect(settlementAt(next, b).villagers).toBe(2);
+    expect(totalPop(next, 0)).toBe(totalPop(s, 0) - 1);
+    expect(next.players[0].resources.food).toBe(food + 5);
   });
 
   it('shrinks by one per beat when food runs short, never below zero', () => {
@@ -131,7 +172,7 @@ describe('population lives in settlements', () => {
     const s = structuredClone(state);
     settlementAt(s, cap).villagers = 12;
     const before = totalPop(s, 0);
-    const after = runFor(world, s, 5 * 60 + 0.05);
+    const after = runFor(world, s, 5 * TIME.beat + 0.05);
     expect(totalPop(after, 0)).toBe(before - 5);
     expect(settlementAt(after, cap).villagers).toBeGreaterThanOrEqual(0);
   });
@@ -145,7 +186,7 @@ describe('settlements are rare', () => {
     expect(settlementCost(s, 0)).toEqual({ food: 25, wood: 25, ore: 25 });
     const three = structuredClone(s);
     const spare = Object.keys(three.structures).find((t) => three.structures[Number(t)].kind === 'road')!;
-    three.structures[Number(spare)] = { kind: 'settlement', owner: 0, capital: false, paid: {}, villagers: 0, growth: 0 } as Structure;
+    three.structures[Number(spare)] = { kind: 'settlement', owner: 0, capital: false, paid: {}, villagers: 0 } as Structure;
     expect(settlementCost(three, 0)).toEqual({ food: 63, wood: 63, ore: 63 });
   });
 });

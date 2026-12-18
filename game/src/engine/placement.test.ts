@@ -4,7 +4,7 @@ import { hexDistances, isWalkable } from './mapgen';
 import { landPath, rich, setup } from './testkit';
 import type { GameState, Structure } from './state';
 
-const town = (owner: 0 | 1): Structure => ({ kind: 'settlement', owner, capital: false, paid: {}, villagers: 3, growth: 0 });
+const town = (owner: 0 | 1): Structure => ({ kind: 'settlement', owner, capital: false, paid: {}, villagers: 3 });
 
 /** A lone road 4+ tiles from every settlement, with a free land tile next to it, joined to the capital by road. */
 const remoteRoad = () => {

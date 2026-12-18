@@ -40,7 +40,7 @@ describe('placement rules', () => {
     const mountain = findTile(world, (id) => world.tiles[id].terrain === 'mountain' && world.tiles[id].neighbors.some((n) => world.tiles[n].terrain === 'plains'))!;
     const s = rich(structuredClone(state));
     const town = world.tiles[mountain].neighbors.find((n) => world.tiles[n].terrain === 'plains')!;
-    s.structures[town] = { kind: 'settlement', owner: 0, capital: false, paid: {}, villagers: 3, growth: 0 };
+    s.structures[town] = { kind: 'settlement', owner: 0, capital: false, paid: {}, villagers: 3 };
     expect(checkRoad(world, s, 0, mountain)?.reason).toMatch(/Impassable/);
     expect(checkBuilding(world, s, 0, mountain, 'mine')?.reason).toMatch(/Upgrade a Quarry/);
     expect(buildingOutput(world, mountain, 'quarry').ore).toBe(2);

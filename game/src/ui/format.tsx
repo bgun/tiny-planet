@@ -1,10 +1,15 @@
-import { RESOURCES, type Resource, type Resources } from '../rules';
+import { RESOURCES, TIME, type Resource, type Resources } from '../rules';
 
 export const ICON: Record<Resource, string> = {
   food: '🌾',
   wood: '🪵',
   ore: '🪨',
 };
+
+/** Rates in the rules are per beat; the UI shows them per minute. */
+export const PER_MINUTE = 60 / TIME.beat;
+export const perMinute = (r: Resources): Resources =>
+  Object.fromEntries(RESOURCES.map((k) => [k, (r[k] ?? 0) * PER_MINUTE])) as Resources;
 
 export const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 

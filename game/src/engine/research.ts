@@ -4,13 +4,13 @@ import { log } from './actions';
 import { buildingDef, techDef } from './logic';
 import type { GameState, PlayerId } from './state';
 
-/** Research seconds gained per second: the base rate plus every standing library's bonus. */
+/** Research seconds gained per second: the base rate, raised by every standing library's bonus. */
 export const researchRate = (state: GameState, p: PlayerId) => {
-  let rate = RESEARCH.baseRate;
+  let rate = 1;
   for (const s of Object.values(state.structures)) {
     if (s.kind === 'building' && s.owner === p && !s.burned && !s.site) rate += buildingDef(s.building).researchBonus ?? 0;
   }
-  return rate;
+  return rate * RESEARCH.baseRate;
 };
 
 /** Seconds of research still needed for `tech` at the player's current rate. */

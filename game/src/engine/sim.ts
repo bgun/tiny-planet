@@ -2,7 +2,7 @@
 import { TIME } from '../rules';
 import { log } from './actions';
 import type { World } from './mapgen';
-import { advancePopulation, shrinkIfStarving, totalPop } from './population';
+import { shrinkIfStarving, totalPop } from './population';
 import { advanceResearch } from './research';
 import { advanceHunts, advanceUnits } from './movement';
 import { advanceWorkers } from './workers';
@@ -12,7 +12,7 @@ import { advanceWolves } from './wolves';
 import { runAi } from './ai';
 import type { GameResult, GameState, PlayerId } from './state';
 
-/** Once a minute (a beat), a player over the food or housing limit loses a person. Goods come item by item (production.ts). */
+/** Every beat people eat; a player who can't feed everyone, or is over housing, loses a person. Goods come item by item (production.ts). */
 const checkStarving = (world: World, s: GameState) => {
   if (Math.floor(s.time / TIME.beat + 1e-9) <= s.beats) return;
   s.beats++;
@@ -66,7 +66,6 @@ export const tick = (world: World, state: GameState): GameState => {
   advanceWolves(world, s);
   advanceBurns(world, s);
   advanceResearch(s);
-  advancePopulation(world, s);
   advanceProduction(world, s);
   checkStarving(world, s);
   const after = runAis(world, s);

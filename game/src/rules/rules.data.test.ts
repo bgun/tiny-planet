@@ -9,8 +9,14 @@ describe('rule tables', () => {
   it('has warriors and horsemen only, horsemen 3x stronger and twice as fast', () => {
     expect(Object.keys(UNITS)).toEqual(['warrior', 'horseman']);
     expect(UNITS.horseman.power).toBe(3 * UNITS.warrior.power);
-    expect(UNITS.warrior.speed).toBe(6);
-    expect(UNITS.horseman.speed).toBe(12);
+    // Road speeds; open land is TIME.openLandFactor (4.5×) slower, so roads are 3× quicker than before and open land unchanged.
+    expect(UNITS.warrior.speed).toBe(54);
+    expect(UNITS.horseman.speed).toBe(108);
+    expect(ECONOMY.villagerSpeed).toBe(72);
+    expect(TIME.openLandFactor).toBe(4.5);
+    // Counting the villager each uses up (8 food), a horseman is about 1.6× a warrior's strength per food.
+    expect(UNITS.warrior.cost).toEqual({ food: 10, wood: 1 });
+    expect(UNITS.horseman.cost).toEqual({ food: 24, wood: 2 });
   });
   it('replaces barracks with stables', () => {
     expect('barracks' in BUILDINGS).toBe(false);

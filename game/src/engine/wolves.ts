@@ -191,8 +191,13 @@ const decide = (world: World, state: GameState, wolf: Wolf, feared: Set<number>)
 };
 
 export const advanceWolves = (world: World, state: GameState) => {
-  // One new wolf each day, as night falls on the capitals (half a day in).
-  if (Math.floor((state.time + TIME.dayLength / 2) / TIME.dayLength + 1e-9) > state.wolvesSpawned) {
+  // One new wolf each day, as night falls on the capitals (half a day in). In a tutorial the first one waits for dusk
+  // at player 0's capital instead, so there's a wolf to show while it's dark there.
+  const tutorialFirst = state.firstWolfAtDusk && state.wolvesSpawned === 0;
+  const due = tutorialFirst
+    ? isDark(world.tiles[world.starts[0]], state.time, state.sunPhase)
+    : Math.floor((state.time + TIME.dayLength / 2) / TIME.dayLength + 1e-9) > state.wolvesSpawned;
+  if (due) {
     if (spawn(world, state)) state.wolvesSpawned++;
   }
   const feared = fearedTiles(world, state);

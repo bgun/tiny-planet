@@ -14,16 +14,17 @@ import {
   checkUpgrade,
   fortificationAt,
   disbandValue,
+  income,
   refund,
   roadCost,
   settlementCost,
   unitDef,
   type Check,
 } from '../engine/logic';
+import { checkVillager, foodUpkeep } from '../engine/population';
 import { BUILDINGS, ECONOMY, TERRAIN, WALLS, UNITS, WOLVES, type BuildingId, type UnitId } from '../rules';
-import { mmss } from './clock';
 import { isDark } from '../engine/sun';
-import { ResourceList } from './format';
+import { fmt, PER_MINUTE, perMinute, ResourceList } from './format';
 import { ownerOf } from '../engine/state';
 import type { GameApi, Session } from './useGame';
 
@@ -73,6 +74,7 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
   const buildingChecks = (Object.keys(BUILDINGS) as BuildingId[])
     .map((b) => ({ b, check: checkBuilding(world, state, p, tile, b) }))
     .filter(({ check }) => visible(check));
+  const villagerCheck = structure?.kind === 'settlement' && structure.owner === p ? checkVillager(world, state, p, tile) : undefined;
   const trainChecks = (Object.keys(UNITS) as UnitId[])
     .map((u) => ({ u, check: checkTrain(state, p, tile, u) }))
     .filter(({ check }) => visible(check));
@@ -138,7 +140,7 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
 
       {structure?.kind === 'building' && !structure.burned && !structure.site && (
         <div className="mt-2 text-sm text-slate-300">
-          Produces <ResourceList value={buildingOutput(world, tile, structure.building, state)} sign /> a minute.{' '}
+          Produces <ResourceList value={perMinute(buildingOutput(world, tile, structure.building, state))} sign /> a minute.{' '}
           {buildingDef(structure.building).description}
         </div>
       )}
@@ -154,9 +156,13 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
       )}
       {structure?.kind === 'settlement' && (
         <div className="mt-2 text-sm text-slate-300">
-          👥 {structure.villagers} free villager{structure.villagers === 1 ? '' : 's'} · next in {mmss((ECONOMY.growthSeconds - structure.growth) / (state.players[structure.owner].growthRate ?? 1))}
-          {(state.players[structure.owner].growthRate ?? 1) > 1.05 ? ` (×${(state.players[structure.owner].growthRate ?? 1).toFixed(1)} from spare food)` : ''}
-          {structure.growth >= ECONOMY.growthSeconds - 0.05 ? ' (needs more food)' : ''}
+          👥 {structure.villagers} free villager{structure.villagers === 1 ? '' : 's'}
+          {structure.owner === p && (
+            <span className="block text-xs text-slate-400">
+              🌾 Farms make {fmt(income(world, state, p).food * PER_MINUTE)}/min, your people eat {fmt(foodUpkeep(state, p) * PER_MINUTE)}/min
+              {foodUpkeep(state, p) > income(world, state, p).food ? ' · eating into your stores' : ''}
+            </span>
+          )}
         </div>
       )}
 
@@ -197,7 +203,7 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
                   <button
                     onClick={() => game.dispatch({ type: 'disbandUnit', unitId: u.id })}
                     className="ml-auto rounded-lg px-2 py-1.5 text-xs text-slate-400 active:bg-slate-700"
-                    title="Disband for half its cost"
+                    title="Disband for half its cost (the soldier leaves)"
                   >
                     Disband <ResourceList value={refund(def.cost)} sign />
                   </button>
@@ -255,7 +261,7 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
                 key={b}
                 check={check}
                 title={def.name}
-                detail={hasOutput ? <ResourceList value={out} sign /> : undefined}
+                detail={hasOutput ? <ResourceList value={perMinute(out)} sign /> : undefined}
                 cost={
                   <>
                     <ResourceList value={def.cost} /> 👥1
@@ -265,6 +271,18 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
               />
             );
           })}
+          {villagerCheck !== undefined && (
+            <ActionButton
+              check={villagerCheck}
+              title="New villager"
+              cost={
+                <>
+                  <ResourceList value={ECONOMY.villagerCost} /> 👥+1
+                </>
+              }
+              onClick={() => game.dispatch({ type: 'newVillager', tile })}
+            />
+          )}
           {trainChecks.map(({ u, check }) => {
             const def = unitDef(u);
             return (
@@ -304,7 +322,7 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
             <ActionButton
               check={upgrade.check}
               title={`Upgrade to ${buildingDef(upgrade.to).name}`}
-              detail={<ResourceList value={buildingOutput(world, tile, upgrade.to, state)} sign />}
+              detail={<ResourceList value={perMinute(buildingOutput(world, tile, upgrade.to, state))} sign />}
               cost={<ResourceList value={buildingDef(upgrade.to).cost} />}
               onClick={() => game.dispatch({ type: 'upgradeBuilding', tile })}
             />

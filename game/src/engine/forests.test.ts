@@ -30,7 +30,7 @@ describe('forests', () => {
     const { world, s, tile } = withCamp();
     s.woodCut[tile] = forestWood(tile) - 1;
     const wood = s.players[0].resources.wood;
-    const after = runFor(world, s, 30);
+    const after = runFor(world, s, 10);
     expect(after.players[0].resources.wood).toBe(wood + 1);
     expect(isFelled(world, after, tile)).toBe(true);
     expect(buildingOutput(world, tile, 'lumberCamp', after).wood).toBe(0);
@@ -41,7 +41,7 @@ describe('forests', () => {
 
   it('count every log a camp makes there', () => {
     const { world, s, tile } = withCamp();
-    expect(runFor(world, s, 30.1).woodCut[tile]).toBe(3);
+    expect(runFor(world, s, 10.1).woodCut[tile]).toBe(3);
   });
 
   it('still suit a farm once felled', () => {

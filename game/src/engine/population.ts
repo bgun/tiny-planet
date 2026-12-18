@@ -1,6 +1,6 @@
-// Villagers live in settlements. Each settlement grows its own, while the player's food can feed them.
-import { ECONOMY, TIME } from '../rules';
-import { income, unitDef } from './logic';
+// Villagers live in settlements. You pay food for each new one while housing allows, and everyone eats from the stores.
+import { ECONOMY } from '../rules';
+import { affordCheck, hard, income, soft, unitDef, type Check } from './logic';
 import type { World } from './mapgen';
 import { ownerOf, type GameState, type PlayerId, type Structure } from './state';
 
@@ -26,13 +26,19 @@ export const totalPop = (state: GameState, p: PlayerId) => {
 export const housing = (state: GameState, p: PlayerId) =>
   settlementsOf(state, p).reduce((n, [, s]) => n + (s.capital ? ECONOMY.capitalHousing : ECONOMY.settlementHousing), 0);
 
-/** How many people the player's food can feed: the capital's own, plus food income. */
+/** How many people the player's food income keeps fed without eating into the stores: the capital's own, plus income. */
 export const foodCap = (world: World, state: GameState, p: PlayerId) =>
   (settlementsOf(state, p).some(([, s]) => s.capital) ? ECONOMY.capitalFeeds : 0) +
   Math.floor(income(world, state, p).food / ECONOMY.foodPerPop);
 
-/** The most people a player can have: the lower of food and housing. */
-export const popCap = (world: World, state: GameState, p: PlayerId) => Math.min(housing(state, p), foodCap(world, state, p));
+/** The most people a player can have: their housing. (Food is eaten from the stores instead, see foodUpkeep.) */
+export const popCap = (_world: World, state: GameState, p: PlayerId) => housing(state, p);
+
+/** Food the player's people eat each beat: everyone beyond the capital's own ECONOMY.capitalFeeds. */
+export const foodUpkeep = (state: GameState, p: PlayerId) => {
+  const fed = settlementsOf(state, p).some(([, s]) => s.capital) ? ECONOMY.capitalFeeds : 0;
+  return Math.max(0, totalPop(state, p) - fed) * ECONOMY.foodPerPop;
+};
 
 /** Road distance from `from` to every tile reachable along roads, bridges, buildings and settlements (anyone's). */
 export const roadDistances = (world: World, state: GameState, from: number): Map<number, number> => {
@@ -140,39 +146,24 @@ export const returnVillager = (world: World, state: GameState, p: PlayerId, tile
   home[1].villagers += 1;
 };
 
-/**
- * Each settlement's growth timer fills over ECONOMY.growthSeconds; the new villager arrives once the player's food can feed
- * them (a full timer waits, checking about once a second).
- */
-export const advancePopulation = (world: World, state: GameState) => {
-  const recheck = Math.round(state.time * 10) % 10 === 0;
-  for (const p of [0, 1] as PlayerId[]) {
-    const player = state.players[p];
-    // Spare food (room under the food limit) speeds growth; worked out about once a second.
-    let room: number | null = null;
-    if (player.growthRate === undefined || recheck) {
-      const pop = totalPop(state, p);
-      room = popCap(world, state, p) - pop;
-      const spareFood = foodCap(world, state, p) - pop;
-      player.growthRate = Math.min(ECONOMY.maxGrowthBoost, 1 + ECONOMY.growthBoostPerSpareFood * Math.max(0, spareFood - 1));
-    }
-    for (const [, s] of settlementsOf(state, p)) {
-      if (s.growth < ECONOMY.growthSeconds - 1e-6) {
-        s.growth = Math.min(ECONOMY.growthSeconds, s.growth + TIME.tick * player.growthRate);
-        if (s.growth < ECONOMY.growthSeconds - 1e-6) continue;
-      } else if (!recheck) continue;
-      room ??= popCap(world, state, p) - totalPop(state, p);
-      if (room <= 0) continue;
-      s.villagers += 1;
-      s.growth = 0;
-      room--;
-    }
-  }
+/** Can player `p` pay for a new villager at `tile`? They need an own settlement there with housing to spare. */
+export const checkVillager = (_world: World, state: GameState, p: PlayerId, tile: number): Check => {
+  const s = state.structures[tile];
+  if (s?.kind !== 'settlement' || s.owner !== p) return hard('New villagers join your settlements');
+  if (totalPop(state, p) >= housing(state, p)) return soft('No room: found another settlement');
+  return affordCheck(state, p, ECONOMY.villagerCost);
 };
 
-/** At a production beat, a player over the food or housing cap loses one person: a free villager, else a building's worker. */
+/**
+ * At each beat the player's people eat (foodUpkeep). If the stores can't feed them all, or they're over housing, one
+ * person is lost: a free villager, else a building's worker.
+ */
 export const shrinkIfStarving = (world: World, state: GameState, p: PlayerId) => {
-  if (totalPop(state, p) <= popCap(world, state, p)) return;
+  const store = state.players[p].resources;
+  const eat = foodUpkeep(state, p);
+  const hungry = store.food + 1e-9 < eat;
+  store.food = Math.max(0, store.food - eat);
+  if (!hungry && totalPop(state, p) <= popCap(world, state, p)) return;
   const towns = settlementsOf(state, p).filter(([, s]) => s.villagers > 0);
   if (towns.length) {
     towns.reduce((a, b) => (b[1].villagers > a[1].villagers ? b : a))[1].villagers -= 1;

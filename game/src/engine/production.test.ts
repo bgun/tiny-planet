@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { TIME } from '../rules';
+import { foodUpkeep } from './population';
 import type { GameState } from './state';
 import { findTile, put, runFor, setup } from './testkit';
 
@@ -13,26 +15,27 @@ const withFarm = () => {
 };
 
 describe('production', () => {
-  it('makes one item at a time: a plains farm (3 food a minute) makes 1 food every 20 s', () => {
+  it('makes one item at a time: a plains farm (3 food a beat) makes 1 food every beat/3', () => {
     const { world, s } = withFarm();
     const food = s.players[0].resources.food;
-    expect(runFor(world, s, 19.9).players[0].resources.food).toBe(food);
-    expect(runFor(world, s, 20.1).players[0].resources.food).toBe(food + 1);
-    expect(runFor(world, s, 40.1).players[0].resources.food).toBe(food + 2);
+    expect(runFor(world, s, 6.6).players[0].resources.food).toBe(food);
+    expect(runFor(world, s, 6.75).players[0].resources.food).toBe(food + 1);
+    expect(runFor(world, s, 13.4).players[0].resources.food).toBe(food + 2);
   });
 
-  it('totals the same as a minute of income, with no lump harvest', () => {
+  it('totals the same as a beat of income, with no lump harvest', () => {
     const { world, s } = withFarm();
     const food = s.players[0].resources.food;
-    expect(runFor(world, s, 60.1).players[0].resources.food).toBe(food + 3);
+    // Less what the farm's worker eats at the beat.
+    expect(runFor(world, s, TIME.beat + 0.1).players[0].resources.food).toBe(food + 3 - foodUpkeep(s, 0));
   });
 
   it('shows progress toward the next item and when the last one was made', () => {
     const { world, s, tile } = withFarm();
-    const half = runFor(world, s, 10).structures[tile];
-    expect(half.kind === 'building' && half.making).toBeCloseTo(0.5, 2);
-    const made = runFor(world, s, 20.1).structures[tile];
-    expect(made.kind === 'building' && made.madeAt).toBeCloseTo(20, 1);
+    const half = runFor(world, s, TIME.beat / 6).structures[tile];
+    expect(half.kind === 'building' && half.making).toBeCloseTo(0.5, 1);
+    const made = runFor(world, s, TIME.beat / 3 + 0.1).structures[tile];
+    expect(made.kind === 'building' && made.madeAt).toBeCloseTo(TIME.beat / 3, 0);
   });
 
   it('pauses on building sites and burning buildings', () => {

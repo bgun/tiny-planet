@@ -6,15 +6,12 @@ export const ECONOMY = {
   startingPopulation: 5,
   startingUnits: ['warrior'] as const,
 
-  /** Food limit = capitalFeeds + floor(food income / foodPerPop); people are capped by the lower of food and housing. */
-  foodPerPop: 1,
-  /** Seconds for a settlement to grow one villager (while food allows).. */
-  growthSeconds: 30,
-  /** Spare food speeds growth: +20% per spare food beyond the first, up to 3× (one villager every 10 s). */
-  growthBoostPerSpareFood: 0.2,
-  maxGrowthBoost: 3,
+  /** Everyone beyond the capital's own capitalFeeds eats this much food per beat from the stores; run dry and you lose a person. */
+  foodPerPop: 2,
+  /** Settlements don't grow by themselves: you pay for each new villager there (while food and housing allow). */
+  villagerCost: { food: 8 } as Resources,
   /** Villagers walk to new building sites at this many tiles a minute (on roads), then build for buildSeconds. */
-  villagerSpeed: 8,
+  villagerSpeed: 72,
   buildSeconds: 10,
   /** Villagers who move from an existing settlement to found a new one. */
   settlementPop: 3,

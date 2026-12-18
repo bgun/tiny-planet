@@ -22,7 +22,7 @@ import {
 import type { World } from './mapgen';
 import { orderMove } from './movement';
 import { isDark } from './sun';
-import { returnVillager, takeVillagers } from './population';
+import { checkVillager, returnVillager, takeVillagers } from './population';
 import { sendWorker } from './workers';
 import type { GameState, PlayerId } from './state';
 
@@ -32,6 +32,8 @@ export type Action =
   | { type: 'buildBuilding'; tile: number; building: BuildingId }
   | { type: 'foundSettlement'; tile: number }
   | { type: 'train'; tile: number; unit: UnitId }
+  /** Pay food for one more villager at your settlement. */
+  | { type: 'newVillager'; tile: number }
   /** Move units that share a tile one step, together. Moving onto enemies attacks with all of them. */
   | { type: 'move'; unitIds: number[]; to: number }
   /** Chase a visible wolf with units sharing a tile, until it's caught, reaches a mountain, or day hides it. */
@@ -113,7 +115,6 @@ export const applyAction = (world: World, state: GameState, p: PlayerId, action:
         capital: false,
         paid: cost,
         villagers: ECONOMY.settlementPop,
-        growth: 0,
       };
       log(s, `${player.name} founded a settlement`, p);
       say(s, action.tile, 'New home!');
@@ -128,6 +129,14 @@ export const applyAction = (world: World, state: GameState, p: PlayerId, action:
       s.units.push({ id: s.nextUnitId++, owner: p, type: action.unit, tile: action.tile, path: [], progress: 0, stepTime: 0, speed: 0 });
       log(s, `${player.name} trained a ${def.name}`, p);
       say(s, action.tile, 'Ready!');
+      break;
+    }
+    case 'newVillager': {
+      ensure(checkVillager(world, s, p, action.tile));
+      pay(s, p, ECONOMY.villagerCost);
+      const town = s.structures[action.tile];
+      if (town.kind === 'settlement') town.villagers += 1;
+      say(s, action.tile, 'Welcome!');
       break;
     }
     case 'move': {
@@ -208,9 +217,9 @@ export const applyAction = (world: World, state: GameState, p: PlayerId, action:
     case 'disbandUnit': {
       const unit = s.units.find((u) => u.id === action.unitId);
       if (!unit || unit.owner !== p) throw new IllegalActionError('Not your unit');
+      // Half the cost back, but the soldier leaves: otherwise train-and-disband would be a cheap villager.
       gain(s, p, refund(unitDef(unit.type).cost));
       s.units = s.units.filter((u) => u.id !== unit.id);
-      for (let i = 0; i < unitDef(unit.type).popCost; i++) returnVillager(world, s, p, unit.tile);
       log(s, `${player.name} disbanded a ${unitDef(unit.type).name}`, p);
       break;
     }

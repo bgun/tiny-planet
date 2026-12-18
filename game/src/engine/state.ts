@@ -1,4 +1,4 @@
-import { ECONOMY, PLAYER_COLORS, RESOURCES, type BuildingId, type Resource, type Resources, type TechId, type UnitId, type WallMaterial } from '../rules';
+import { ECONOMY, PLAYER_COLORS, RESOURCES, TIME, type BuildingId, type Resource, type Resources, type TechId, type UnitId, type WallMaterial } from '../rules';
 import type { World } from './mapgen';
 import { sunPhaseFor } from './sun';
 
@@ -14,8 +14,6 @@ export interface PlayerState {
   researching: TechId | null;
   /** Research seconds banked per tech (kept when switching). */
   research: Partial<Record<TechId, number>>;
-  /** How fast settlements grow (1 = normal), from spare food; refreshed about once a second. */
-  growthRate?: number;
 }
 
 /** Roads and bridges belong to nobody: anyone can use and extend them. */
@@ -24,7 +22,7 @@ export type Structure =
   | { kind: 'bridge' }
   /**
    * `paid` = what was spent on it (for disband refunds).
-   * `villagers` = free people living here; `growth` = seconds toward the next one.
+   * `villagers` = free people living here (bought with food, see ECONOMY.villagerCost).
    */
   | {
       kind: 'settlement';
@@ -32,7 +30,6 @@ export type Structure =
       capital: boolean;
       paid: Resources;
       villagers: number;
-      growth: number;
       /** A wolf pack (3+) is tearing it down; destroyed after WOLVES.packBurnTime unless troops come. */
       ravaging?: { since: number };
     }
@@ -181,6 +178,10 @@ export interface GameState {
   nextWorkerId: number;
   /** Wolves that have appeared so far (one per day). */
   wolvesSpawned: number;
+  /** Tutorial: AI troops don't attack or raid the other player before this time. */
+  quietUntil?: number;
+  /** Tutorial: the first wolf comes once player 0's capital is dark (instead of at the fixed half-day mark). */
+  firstWolfAtDusk?: boolean;
   /** RNG state for combat; advanced deterministically. */
   rng: number;
   log: LogEntry[];
@@ -200,10 +201,15 @@ export interface NewGameOptions {
   /** Optional time limit in days; null = play until someone wins. */
   maxDays: number | null;
   players: [{ name: string; isAI: boolean }, { name: string; isAI: boolean }];
+  /** A tutorial game: player 0 gets 40 extra food, a quiet enemy until day 1 ends, and the first wolf at their dusk. */
+  tutorial?: boolean;
 }
 
 const zeroResources = (): Record<Resource, number> =>
   Object.fromEntries(RESOURCES.map((r) => [r, ECONOMY.startingResources[r] ?? 0])) as Record<Resource, number>;
+
+/** A tutorial player's extra starting food, so no step has to wait for a harvest. */
+const TUTORIAL_EXTRA_FOOD = 40;
 
 export const createInitialState = (world: World, opts: NewGameOptions): GameState => {
   const players = opts.players.map(
@@ -230,12 +236,13 @@ export const createInitialState = (world: World, opts: NewGameOptions): GameStat
       capital: true,
       paid: {},
       villagers: ECONOMY.startingPopulation - ECONOMY.startingUnits.length,
-      growth: 0,
     };
     for (const type of ECONOMY.startingUnits) {
       units.push({ id: nextUnitId++, owner, type, tile, path: [], progress: 0, stepTime: 0, speed: 0 });
     }
   });
+
+  if (opts.tutorial) players[0].resources.food += TUTORIAL_EXTRA_FOOD;
 
   return {
     seed: world.seed,
@@ -255,6 +262,7 @@ export const createInitialState = (world: World, opts: NewGameOptions): GameStat
     workers: [],
     nextWorkerId: 1,
     wolvesSpawned: 0,
+    ...(opts.tutorial ? { quietUntil: TIME.dayLength, firstWolfAtDusk: true } : {}),
     rng: world.seed ^ 0x5eed,
     log: [],
     bubbles: [],

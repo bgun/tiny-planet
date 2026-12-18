@@ -1,7 +1,7 @@
 import type { TechDef } from './types';
 
 /**
- * Research one tech at a time; `time` is seconds at the base rate (libraries speed it up). Switching keeps
+ * Research one tech at a time; `time` is research seconds; you make RESEARCH.baseRate a second (libraries add more). Switching keeps
  * progress. The whole tree takes longer than a game, so you have to choose.
  */
 export const TECHS = {

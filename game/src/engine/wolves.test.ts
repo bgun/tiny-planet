@@ -100,12 +100,12 @@ describe('wolves', () => {
   it('flee or die when troops come, and the building survives', () => {
     const { world, s, farm, start } = nightFarm();
     wolf(s, start);
-    // The wolf is closing in on the farm; a horseman sets out from the capital (10 s away).
-    let m = runFor(world, s, 20);
+    // The wolf is closing in on the farm; a horseman sets out from the capital (a few seconds away).
+    let m = runFor(world, s, 6.7);
     expect(m.wolves[0].target).toBe(farm);
     const guard = put(m, 0, 'horseman', world.starts[0]);
     m = act(world, m, 0, { type: 'move', unitIds: [guard], to: farm });
-    m = runFor(world, m, 30);
+    m = runFor(world, m, 10);
     const b = m.structures[farm];
     expect(b.kind === 'building' && b.burned).toBeFalsy();
     expect(m.wolves.every((w) => w.tile !== farm)).toBe(true);
@@ -141,14 +141,14 @@ describe('wolves', () => {
     return { world, s, from: farm };
   };
 
-  it('run 7 tiles a minute', () => {
+  it('run 21 tiles a minute', () => {
     const { world, s, from } = openNight();
     const path = walkFrom(world, from, 3)!;
     const w = wolf(s, path[0]);
     w.path = path.slice(1);
     w.fleeing = true;
-    expect(runFor(world, s, 25.5).wolves[0].tile).toBe(path[2]);
-    expect(runFor(world, s, 25.9).wolves[0].tile).toBe(path[3]);
+    expect(runFor(world, s, 8.45).wolves[0].tile).toBe(path[2]);
+    expect(runFor(world, s, 8.75).wolves[0].tile).toBe(path[3]);
   });
 
   it('run from troops that come within 2 tiles', () => {

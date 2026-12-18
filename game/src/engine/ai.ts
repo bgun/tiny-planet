@@ -26,7 +26,7 @@ import {
   unitPower,
 } from './logic';
 import { hexDistances, walkDistances, type World } from './mapgen';
-import { foodCap, housing, popCap, settlementsOf, totalPop } from './population';
+import { checkVillager, foodCap, housing, popCap, settlementsOf, totalPop } from './population';
 import { isDark } from './sun';
 import { ownerOf, type GameState, type PlayerId, type Structure, type Unit } from './state';
 
@@ -294,6 +294,16 @@ const pickEconomyAction = (
     }
   }
 
+  // Villagers don't grow by themselves: buy one when we're short of free hands (most of all with none, or while
+  // saving up settlers for a new settlement), at whichever of our settlements can take one.
+  // Only as many as food income feeds, unless the stores could carry them for a good while.
+  const affordToFeed = totalPop(s, p) < foodCap(world, s, p) || s.players[p].resources.food > 60;
+  const recruitAt = settlementTiles(s, p).find((t) => !checkVillager(world, s, p, t));
+  if (recruitAt !== undefined && affordToFeed) {
+    const score = free === 0 ? 9 : siteInReach && free < ECONOMY.settlementPop ? 7 : free < 2 ? 4 : 1;
+    candidates.push({ action: { type: 'newVillager', tile: recruitAt }, score });
+  }
+
   // Boxed in by water: don't spend what the next bridge tile needs on anything else.
   const boxedIn = exits === 0 && hasTech(s, p, ECONOMY.bridgeRequiresTech) && front.some((t) => !roadable(t) && !checkRoad(world, s, p, t)?.soft);
   const affordable = boxedIn
@@ -322,6 +332,7 @@ const actionCost = (s: GameState, p: PlayerId, action: Action): Resources => {
   if (action.type === 'buildBuilding') return buildingDef(action.building).cost;
   if (action.type === 'foundSettlement') return settlementCost(s, p);
   if (action.type === 'train') return unitDef(action.unit).cost;
+  if (action.type === 'newVillager') return ECONOMY.villagerCost;
   if (action.type === 'buildWall') return WALLS.wood.cost;
   if (action.type === 'upgradeWall') return WALLS.stone.cost;
   if (action.type === 'upgradeBuilding') {
@@ -465,7 +476,8 @@ const moveUnits = (world: World, state: GameState, p: PlayerId): GameState => {
       })
       .filter((x): x is { t: number; chance: number; len: number } => !!x && x.chance >= ATTACK_THRESHOLD)
       .sort((a, b) => b.chance - a.chance || a.len - b.len);
-    const raidTime = beatsNow(s) > beatsTotal(s) * 0.25;
+    // Hold off early on, and while a tutorial's quiet spell lasts.
+    const raidTime = beatsNow(s) > beatsTotal(s) * 0.25 && s.time >= (s.quietUntil ?? 0);
     if (raidTime && targets[0]) {
       s = send(world, s, p, stack, targets[0].t) ?? s;
       continue;

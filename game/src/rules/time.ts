@@ -5,21 +5,21 @@ export const TIME = {
   tick: 0.1,
   /** One full day/night cycle, in seconds. */
   dayLength: 180,
-  /** Buildings produce and the economy pays out every this many seconds. */
-  beat: 60,
+  /** The economy's beat: building output, food needs and starvation are counted per beat (shown as rates a minute). */
+  beat: 20,
   /** The AI thinks every this many seconds. */
   aiInterval: 4,
   /** Steps starting or ending off road (a settlement) take this many times as long. */
   offRoadFactor: 2,
-  /** Steps on or off open land (no road) take this many times as long. */
-  openLandFactor: 1.5,
+  /** Steps on or off open land (no road) take this many times as long: roads are far quicker, so units take them. */
+  openLandFactor: 4.5,
   /** A tile is dark when the sun is more than this many degrees from overhead. */
   nightAngle: 95,
 };
 
 export const WOLVES = {
-  /** Tiles per minute, on any ground they can cross (warriors manage 4 on open land, horsemen 8). */
-  speed: 7,
+  /** Tiles per minute, on any ground they can cross (warriors manage 12 on open land, horsemen 24). */
+  speed: 21,
   /** Wolves run from any unit within this many tiles. */
   fleeRadius: 2,
   /** Seconds 3+ wolves must stand on an undefended settlement to destroy it. */
@@ -40,5 +40,5 @@ export const WOLVES = {
 
 export const RESEARCH = {
   /** Seconds of research per second, before libraries. */
-  baseRate: 1,
+  baseRate: 3,
 };

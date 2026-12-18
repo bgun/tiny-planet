@@ -3,7 +3,10 @@ import type { ReactNode } from 'react';
 import { BUILDINGS, ECONOMY, FOREST_WOOD, SETTLEMENT_DEFENSE, RESEARCH, RESOURCES, TECHS, TERRAIN, TIME, UNITS, WALLS, WOLVES, WORLD, type BuildingId, type TerrainId, type TechId, type UnitId } from '../rules';
 import { buildingDef, techDef, unitDef, upgradeFor } from '../engine/logic';
 import { mmss } from './clock';
-import { fmt, ICON, ResourceList } from './format';
+import { fmt, ICON, PER_MINUTE, perMinute, ResourceList } from './format';
+
+/** Wood a forest lumber camp cuts a minute. */
+const campPerMinute = (BUILDINGS.lumberCamp.produces.wood ?? 0) * (BUILDINGS.lumberCamp.terrainMultiplier?.forest ?? 1) * PER_MINUTE;
 
 const terrainIds = Object.keys(TERRAIN) as TerrainId[];
 const buildable = terrainIds.filter((t) => TERRAIN[t].buildable);
@@ -83,7 +86,7 @@ const BuildingCard = ({ id }: { id: BuildingId }) => {
                     <span className="text-amber-300">can build, produces nothing</span>
                   ) : (
                     <span className="text-emerald-300">
-                      <ResourceList value={out} sign /> {m !== 1 && <span className="text-slate-400">(×{fmt(m)})</span>}
+                      <ResourceList value={perMinute(out)} sign /> {m !== 1 && <span className="text-slate-400">(×{fmt(m)})</span>}
                     </span>
                   )}
                 </td>
@@ -123,7 +126,7 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
       <Section title="Time, day and night">
         <p>
           • The sun circles the equator once a day, so half the planet is always in night. Buildings make their goods one at a
-          time (a farm making 3 food a minute finishes one every 20 s); the ring over each shows the next one coming. Settlements
+          time (a farm making {3 * PER_MINUTE} food a minute finishes one every {fmt(60 / (3 * PER_MINUTE))} s); the ring over each shows the next one coming. Settlements
           make no resources, only villagers.
         </p>
         <p>
@@ -175,7 +178,7 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
           {RESOURCES.map((r) => ICON[r]).join(' ')} Food, wood and ore are stockpiled as buildings make them. Rates are per minute.
         </p>
         <p>
-          • 🌲 Forests run out: each holds {FOREST_WOOD.min}–{FOREST_WOOD.max} wood (6–8 minutes of a lumber camp). Then
+          • 🌲 Forests run out: each holds {FOREST_WOOD.min}–{FOREST_WOOD.max} wood ({fmt(FOREST_WOOD.min / campPerMinute)}–{fmt(FOREST_WOOD.max / campPerMinute)} minutes of a lumber camp). Then
           it's cut down to stumps and its camp makes no more wood; farms there work as before.
         </p>
         <p>
@@ -183,12 +186,13 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
           settlement. Villagers, workers and troops all count.
         </p>
         <p>
-          • 🌾 Your capital feeds {ECONOMY.capitalFeeds} people by itself; farms feed the rest. You can have as many people as
-          the lower of food and housing allows.
+          • 🌾 Your capital feeds {ECONOMY.capitalFeeds} people by itself. Everyone else eats{' '}
+          {fmt(ECONOMY.foodPerPop * PER_MINUTE)} 🌾 a minute from your stores, taken every {TIME.beat} s, so farms keep a big
+          population going. If the stores can't feed everyone, you lose a person every {TIME.beat} s until they can.
         </p>
         <p>
-          • 👥 Villagers live in settlements. Each settlement gains one every {ECONOMY.growthSeconds} s (up to {ECONOMY.maxGrowthBoost}× faster when you have plenty of spare food), as long as there's food and housing
-          for them (one 🌾 per minute each). If you're over either limit you lose one a minute.
+          • 👥 Villagers live in settlements. They don't grow by themselves: buy a <b>new villager</b> at a settlement for{' '}
+          <ResourceList value={ECONOMY.villagerCost} /> while there's housing for them.
         </p>
         <p>
           • A building takes one free villager from the nearest settlement by road, who walks there ({ECONOMY.villagerSpeed} tiles a
@@ -197,7 +201,8 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
         </p>
         <p>
           • Disband any building, settlement (not your capital) or unit to get {pct(ECONOMY.disbandRefund)} of its cost back
-          (rounded up); its people go back to the nearest settlement.
+          (rounded up). A building's or settlement's people go back to the nearest settlement; a disbanded unit's soldier
+          leaves.
         </p>
       </Section>
 
@@ -264,8 +269,9 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
         </table>
         <p>• Train at your settlements. Units walk along any road, bridge, settlement or building, and over open land.</p>
         <p>
-          • Speeds are on roads; a step into or out of a settlement takes {TIME.offRoadFactor}× as long. Units on
-          the same hex can move together (Move all), at the slowest one's pace.
+          • Speeds are on roads; a step into or out of a settlement takes {TIME.offRoadFactor}× as long, and a step over open
+          land {TIME.openLandFactor}× as long, so troops take the quickest way, roads included, to wherever you send them.
+          Units on the same hex can move together (Move all), at the slowest one's pace.
         </p>
         <p>
           • <b>Battles</b> start when units try to move into a hex held by rival troops. They're fought as one-on-one duels, strongest
@@ -312,15 +318,14 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
 
       <Section title="Research">
         <p className="text-xs text-slate-400">
-          One tech at a time, taking the time shown (each Library makes it {pct(BUILDINGS.library.researchBonus)} faster; base rate{' '}
-          {RESEARCH.baseRate}×). Switching keeps your progress. All of them take{' '}
-          {mmss(techIds.reduce((t, id) => t + techDef(id).time, 0))}, more than a game, so choose.
+          One tech at a time, taking the time shown (each Library makes it {pct(BUILDINGS.library.researchBonus)} faster). Switching keeps your progress. All of them take{' '}
+          {mmss(techIds.reduce((t, id) => t + techDef(id).time, 0) / RESEARCH.baseRate)}, more than a game, so choose.
         </p>
         {techIds.map((t) => {
           const def = techDef(t);
           return (
             <p key={t}>
-              • <b>{def.name}</b> (⏱ {mmss(def.time)}
+              • <b>{def.name}</b> (⏱ {mmss(def.time / RESEARCH.baseRate)}
               {def.requires.length > 0 && `, after ${def.requires.map((r) => techName(r)).join(' + ')}`}): {def.description}
             </p>
           );

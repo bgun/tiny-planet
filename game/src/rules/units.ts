@@ -8,13 +8,13 @@ import type { UnitDef } from './types';
  * Power: battles are one-on-one duels, strongest first; a unit wins with chance power / (power + rival power).
  */
 export const UNITS = {
-  warrior: { name: 'Warrior', cost: { food: 2, wood: 1 }, popCost: 1, power: 1, speed: 6 },
+  warrior: { name: 'Warrior', cost: { food: 10, wood: 1 }, popCost: 1, power: 1, speed: 54 },
   horseman: {
     name: 'Horseman',
-    cost: { food: 4, wood: 2 },
+    cost: { food: 24, wood: 2 },
     popCost: 1,
     power: 3,
-    speed: 12,
+    speed: 108,
     requiresTech: 'horsebackRiding',
     requiresBuilding: 'stables',
   },

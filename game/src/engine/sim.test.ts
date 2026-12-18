@@ -72,7 +72,7 @@ describe('how games end', () => {
     const { world, state } = setup(7, false, 1);
     const s = structuredClone(state);
     const spot = world.tiles.find((t) => t.terrain === 'plains' && !s.structures[t.id])!.id;
-    s.structures[spot] = { kind: 'settlement', owner: 1, capital: false, paid: {}, villagers: 0, growth: 0 };
+    s.structures[spot] = { kind: 'settlement', owner: 1, capital: false, paid: {}, villagers: 0 };
     const end = runFor(world, s, TIME.dayLength + 0.2);
     expect(end.result).toEqual({ winner: 1, reason: 'time' });
   });
