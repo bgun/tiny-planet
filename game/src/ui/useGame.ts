@@ -1,20 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { applyAction, IllegalActionError, startGame, type Action } from '../engine/actions';
-import { runAiTurn } from '../engine/ai';
+import { applyAction, IllegalActionError, type Action } from '../engine/actions';
 import { attackChance, reachableTiles } from '../engine/logic';
 import { generateWorld, type World } from '../engine/mapgen';
-import { createInitialState, type BattleReport, type GameState, type PlayerId, type TurnReport } from '../engine/state';
-import {
-  createGame,
-  fetchActions,
-  joinGame,
-  lastOnlineCode,
-  OnlineError,
-  pushAction,
-  subscribe,
-  type LoggedAction,
-  type OnlineGame,
-} from '../online/api';
+import { tick } from '../engine/sim';
+import { createInitialState, type BattleReport, type BeatReport, type GameState, type PlayerId } from '../engine/state';
+import { TIME } from '../rules';
+import { tickClock } from '../render/clock';
 import type { TileMark } from '../render/Highlights';
 import type { FocusRequest } from '../render/Scene';
 
@@ -25,38 +16,11 @@ export interface Session {
 
 export interface NewGameConfig {
   seed: number;
-  maxTurns: number;
+  maxDays: number;
 }
 
-export interface OnlineInfo {
-  code: string;
-  name: string;
-  /** False until a second player has joined (the host waits in the lobby). */
-  opponentJoined: boolean;
-  /** Realtime connection is up. */
-  connected: boolean;
-}
-
-const AI_DELAY_MS = 450;
-
-const onlineStart = (game: OnlineGame): Session => {
-  const world = generateWorld(game.seed);
-  const state = startGame(
-    world,
-    createInitialState(world, {
-      maxTurns: game.maxTurns,
-      players: [
-        { name: 'Host', isAI: false },
-        { name: 'Guest', isAI: false },
-      ],
-    }),
-  );
-  return { world, state };
-};
-
-/** Replay a logged action list onto a starting state. */
-const replay = (start: Session, log: LoggedAction[]): GameState =>
-  log.reduce((state, entry) => applyAction(start.world, state, entry.action), start.state);
+/** At most this many simulation steps per animation frame (catching up after a hiccup). */
+const MAX_TICKS_PER_FRAME = 10;
 
 export const useGame = () => {
   const [session, setSessionState] = useState<Session | null>(null);
@@ -67,19 +31,11 @@ export const useGame = () => {
   const [seenBattle, setSeenBattle] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [focus, setFocus] = useState<FocusRequest | null>(null);
-  /** Turn reports already dismissed, keyed "turn:player". */
-  const [seenReports, setSeenReports] = useState<ReadonlySet<string>>(new Set());
-  /** Which player this device controls (always 0 vs the AI). */
-  const [me, setMe] = useState<PlayerId>(0);
-  const [online, setOnline] = useState<OnlineInfo | null>(null);
+  /** The clock stops while the main menu is open. */
+  const [paused, setPaused] = useState(true);
+  const me: PlayerId = 0;
 
-  // Refs so local commits and incoming realtime actions always build on the latest state.
   const sessionRef = useRef<Session | null>(null);
-  const startRef = useRef<Session | null>(null);
-  const seqRef = useRef(0);
-  const pushChain = useRef<Promise<void>>(Promise.resolve());
-  const unsubscribeRef = useRef<(() => void) | null>(null);
-
   const setSession = useCallback((next: Session | null) => {
     sessionRef.current = next;
     setSessionState(next);
@@ -90,238 +46,114 @@ export const useGame = () => {
     window.setTimeout(() => setToast((t) => (t === msg ? null : t)), 2600);
   }, []);
 
-  const resetView = useCallback((home: number) => {
-    setSeenReports(new Set());
-    // Don't replay battles from before (re)joining. Called right after the session is set.
-    setSeenBattle((sessionRef.current?.state.nextBattleId ?? 1) - 1);
-    setSelected(home);
-    setMovingUnits(null);
-    setFocus({ tile: home, nonce: Date.now() });
-  }, []);
-
-  const leaveOnline = useCallback(() => {
-    unsubscribeRef.current?.();
-    unsubscribeRef.current = null;
-    setOnline(null);
-  }, []);
-
-  useEffect(() => () => unsubscribeRef.current?.(), []);
+  // The game clock: run fixed ticks to keep up with real time.
+  useEffect(() => {
+    tickClock.paused = paused;
+    if (paused) return;
+    let frame = 0;
+    let last = performance.now();
+    let carry = 0;
+    const loop = (now: number) => {
+      frame = requestAnimationFrame(loop);
+      carry = Math.min(carry + (now - last) / 1000, TIME.tick * MAX_TICKS_PER_FRAME);
+      last = now;
+      const cur = sessionRef.current;
+      if (!cur || cur.state.status !== 'playing' || carry < TIME.tick) return;
+      let state = cur.state;
+      while (carry >= TIME.tick) {
+        state = tick(cur.world, state);
+        carry -= TIME.tick;
+      }
+      tickClock.at = now - carry * 1000;
+      setSession({ ...cur, state });
+    };
+    frame = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(frame);
+  }, [paused, setSession]);
 
   const newGame = useCallback(
-    ({ seed, maxTurns }: NewGameConfig) => {
-      leaveOnline();
+    ({ seed, maxDays }: NewGameConfig) => {
       const world = generateWorld(seed);
-      const state = startGame(
-        world,
-        createInitialState(world, {
-          maxTurns,
-          players: [
-            { name: 'You', isAI: false },
-            { name: 'AI', isAI: true },
-          ],
-        }),
-      );
-      setMe(0);
-      setSession({ world, state });
-      resetView(world.starts[0]);
-    },
-    [leaveOnline, resetView, setSession],
-  );
-
-  // --- Online ---------------------------------------------------------------------
-
-  /** Rebuild the whole game from the server's log (on load, or after getting out of sync). */
-  const resync = useCallback(
-    async (code: string) => {
-      const start = startRef.current;
-      if (!start) return;
-      const log = await fetchActions(code);
-      seqRef.current = log.length;
-      setSession({ world: start.world, state: replay(start, log) });
-    },
-    [setSession],
-  );
-
-  const enterOnline = useCallback(
-    async (game: OnlineGame, seat: PlayerId) => {
-      leaveOnline();
-      const start = onlineStart(game);
-      startRef.current = start;
-      setMe(seat);
-      lastOnlineCode.set(game.code);
-      setOnline({ code: game.code, name: game.name, opponentJoined: !!game.guestId, connected: false });
-      await resync(game.code);
-      resetView(start.world.starts[seat]);
-
-      unsubscribeRef.current = subscribe(game.code, {
-        onAction: (entry) => {
-          if (entry.seq <= seqRef.current) return; // our own action echoing back, or a duplicate
-          const cur = sessionRef.current;
-          if (entry.seq !== seqRef.current + 1 || !cur) {
-            void resync(game.code); // missed something: rebuild from the log
-            return;
-          }
-          try {
-            const state = applyAction(cur.world, cur.state, entry.action);
-            seqRef.current = entry.seq;
-            setSession({ ...cur, state });
-          } catch {
-            void resync(game.code);
-          }
-        },
-        onGame: (g) => setOnline((o) => (o ? { ...o, opponentJoined: !!g.guestId } : o)),
-        onStatus: (connected) => {
-          setOnline((o) => (o ? { ...o, connected } : o));
-          if (connected) void resync(game.code); // catch up on anything sent while we were away
-        },
+      const state = createInitialState(world, {
+        maxDays,
+        players: [
+          { name: 'You', isAI: false },
+          { name: 'AI', isAI: true },
+        ],
       });
+      setSession({ world, state });
+      setSeenBattle(0);
+      setSelected(world.starts[me]);
+      setMovingUnits(null);
+      setFocus({ tile: world.starts[me], nonce: Date.now() });
     },
-    [leaveOnline, resetView, resync, setSession],
+    [me, setSession],
   );
 
-  const runOnline = useCallback(
-    async (task: () => Promise<{ game: OnlineGame; me: PlayerId }>) => {
-      try {
-        const { game, me: seat } = await task();
-        await enterOnline(game, seat);
-        return true;
-      } catch (e) {
-        flash(e instanceof OnlineError ? e.message : 'Could not reach the server');
-        return false;
-      }
-    },
-    [enterOnline, flash],
-  );
+  const quit = useCallback(() => setSession(null), [setSession]);
 
-  const hostOnline = useCallback(
-    (name: string, maxTurns: number, seed: number) => runOnline(async () => ({ game: await createGame(name, maxTurns, seed), me: 0 })),
-    [runOnline],
-  );
-
-  const joinOnline = useCallback((code: string) => runOnline(() => joinGame(code)), [runOnline]);
-
-  const quit = useCallback(() => {
-    leaveOnline();
-    setSession(null);
-  }, [leaveOnline, setSession]);
-
-  // --- Actions ----------------------------------------------------------------------
-
-  /**
-   * Apply actions locally (stopping early if `until` says so), then, online, append them to the shared log in order.
-   * Returns the new state, or null (with a toast) if nothing applied.
-   */
-  const commit = useCallback(
-    (actions: Action[], until?: (s: GameState) => boolean): GameState | null => {
+  /** Do something as this device's player. Returns the new state, or null (with a toast) if it wasn't allowed. */
+  const dispatch = useCallback(
+    (action: Action): GameState | null => {
       const cur = sessionRef.current;
       if (!cur) return null;
-      if (online && cur.state.current !== me) {
-        flash("It's not your turn");
-        return null;
-      }
-      let state = cur.state;
-      const applied: Action[] = [];
       try {
-        for (const action of actions) {
-          state = applyAction(cur.world, state, action);
-          applied.push(action);
-          if (until?.(state)) break;
-        }
+        const state = applyAction(cur.world, cur.state, me, action);
+        setSession({ ...cur, state });
+        return state;
       } catch (e) {
         if (e instanceof IllegalActionError) flash(e.message);
         else throw e;
+        return null;
       }
-      if (!applied.length) return null;
-      setSession({ ...cur, state });
-
-      if (online) {
-        const code = online.code;
-        for (const action of applied) {
-          const entry: LoggedAction = { seq: ++seqRef.current, player: me, action };
-          pushChain.current = pushChain.current
-            .then(() => pushAction(code, entry))
-            .catch((e: unknown) => {
-              flash(e instanceof OnlineError ? e.message : 'Connection problem, resyncing');
-              return resync(code);
-            });
-        }
-      }
-      return state;
     },
-    [online, me, flash, setSession, resync],
+    [me, flash, setSession],
   );
 
-  const dispatch = useCallback((action: Action) => commit([action]), [commit]);
-
-  /** The current player's start-of-turn report, until dismissed. */
-  const report: TurnReport | null = useMemo(() => {
-    if (!session || session.state.status !== 'playing') return null;
-    const r = session.state.reports[session.state.current];
-    return r && r.turn === session.state.turn && !seenReports.has(`${r.turn}:${r.player}`) ? r : null;
-  }, [session, seenReports]);
-
-  const dismissReport = useCallback(() => {
-    if (report) setSeenReports((cur) => new Set(cur).add(`${report.turn}:${report.player}`));
-  }, [report]);
-
-  /** The oldest battle not shown yet (yours and your opponent's), so a turn with several fights shows each. */
+  /** The oldest battle not shown yet. */
   const battle: BattleReport | null = useMemo(
     () => session?.state.battles.find((b) => b.id > seenBattle) ?? null,
     [session, seenBattle],
   );
-
   const dismissBattle = useCallback(() => {
     if (battle) setSeenBattle(battle.id);
   }, [battle]);
 
-  // Let the AI take its turn once its report card is dismissed, after a short beat.
-  const aiTurn = !online && !!session && session.state.status === 'playing' && session.state.players[session.state.current].isAI;
-  useEffect(() => {
-    if (!aiTurn || !session || report || battle) return;
-    const t = window.setTimeout(() => {
-      const cur = sessionRef.current;
-      if (cur) setSession({ ...cur, state: runAiTurn(cur.world, cur.state) });
-    }, AI_DELAY_MS);
-    return () => window.clearTimeout(t);
-  }, [aiTurn, session, report, battle, setSession]);
+  /** This player's latest production beat (for the harvest toast). */
+  const beat: BeatReport | null = session?.state.lastBeat[me] ?? null;
 
-  const myTurn = !!session && session.state.status === 'playing' && session.state.current === me && (!online || online.opponentJoined);
-
-  /** Where the selected unit(s) can go this turn (and how). */
+  /**
+   * Where the selected unit(s) can go (and how). Only recomputed when the selection, the map's tiles, or who stands
+   * where changes — not on every tick (each tick makes a new state object).
+   */
+  const reachKey = session
+    ? `${Object.keys(session.state.structures).length}|${session.state.units.map((u) => `${u.owner}${u.tile}`).join(',')}`
+    : '';
   const reach = useMemo(() => {
-    if (!session || !movingUnits) return null;
-    const units = session.state.units.filter((u) => movingUnits.includes(u.id));
-    return units.length ? { units, tiles: reachableTiles(session.world, session.state, units) } : null;
-  }, [session, movingUnits]);
+    const cur = sessionRef.current;
+    if (!cur || !movingUnits) return null;
+    const units = cur.state.units.filter((u) => movingUnits.includes(u.id));
+    return units.length ? { units, tiles: reachableTiles(cur.world, cur.state, units) } : null;
+  }, [reachKey, movingUnits]);
 
   const marks = useMemo((): TileMark[] => {
-    if (reach && session) {
-      return [...reach.tiles].map(([tile, r]) => ({
-        tile,
-        color: r.kind === 'move' ? '#4ade80' : attackChance(session.state, reach.units, tile) >= 0.5 ? '#f97316' : '#ef4444',
-      }));
-    }
-    return [];
-  }, [reach, session]);
+    const cur = sessionRef.current;
+    if (!reach || !cur) return [];
+    return [...reach.tiles].map(([tile, r]) => ({
+      tile,
+      color: r.kind === 'move' ? '#4ade80' : attackChance(cur.state, reach.units, tile) >= 0.5 ? '#f97316' : '#ef4444',
+    }));
+  }, [reach]);
 
-  /** Walk the selected unit(s) along the path to `tile`, one engine move per step (a battle ends it). */
+  /** Send the selected unit(s) toward `tile`. */
   const moveTo = useCallback(
     (tile: number) => {
-      if (!reach) return;
-      const target = reach.tiles.get(tile);
-      if (!target) return;
-      const ids = reach.units.map((u) => u.id);
-      const battlesBefore = sessionRef.current?.state.nextBattleId ?? 0;
-      const state = commit(
-        target.path.map((to): Action => ({ type: 'move', unitIds: ids, to })),
-        (s) => s.nextBattleId !== battlesBefore,
-      );
-      const left = state?.units.filter((u) => ids.includes(u.id)) ?? [];
-      if (!left.length || left.every((u) => u.movesLeft <= 0)) setMovingUnits(null);
-      else setMovingUnits(left.map((u) => u.id));
-      setSelected(left[0]?.tile ?? tile);
+      if (!reach?.tiles.has(tile)) return;
+      dispatch({ type: 'move', unitIds: reach.units.map((u) => u.id), to: tile });
+      setMovingUnits(null);
+      setSelected(tile);
     },
-    [reach, commit],
+    [reach, dispatch],
   );
 
   const onTileTap = useCallback(
@@ -336,14 +168,9 @@ export const useGame = () => {
     [session, movingUnits, reach, moveTo],
   );
 
-
   const focusTile = useCallback((tile: number) => setFocus({ tile, nonce: Date.now() }), []);
 
-  /** "You" for this device's player, otherwise the player's name. */
-  const nameOf = useCallback(
-    (p: PlayerId) => (p === me && online ? 'You' : (sessionRef.current?.state.players[p].name ?? '')),
-    [me, online],
-  );
+  const nameOf = useCallback((p: PlayerId) => sessionRef.current?.state.players[p].name ?? '', []);
 
   /** Dev/testing only: replace the game state wholesale. */
   const devSetState = useCallback(
@@ -354,12 +181,23 @@ export const useGame = () => {
     [setSession],
   );
 
+  /** Dev/testing only: run the clock forward `seconds` at once. */
+  const runFor = useCallback(
+    (seconds: number) => {
+      const cur = sessionRef.current;
+      if (!cur) return;
+      let state = cur.state;
+      for (let t = 0; t < seconds && state.status === 'playing'; t += TIME.tick) state = tick(cur.world, state);
+      setSession({ ...cur, state });
+    },
+    [setSession],
+  );
+
   return {
     devSetState,
+    runFor,
     session,
     me,
-    myTurn,
-    online,
     nameOf,
     selected,
     setSelected,
@@ -367,16 +205,14 @@ export const useGame = () => {
     setMovingUnits,
     battle,
     dismissBattle,
+    beat,
     marks,
-    report,
-    dismissReport,
     toast,
     focus,
     focusTile,
-    aiTurn,
+    paused,
+    setPaused,
     newGame,
-    hostOnline,
-    joinOnline,
     quit,
     dispatch,
     onTileTap,

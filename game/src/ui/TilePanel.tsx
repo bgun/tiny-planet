@@ -7,6 +7,7 @@ import {
   checkSettlement,
   checkFortifyHex,
   checkFortifySettlement,
+  checkRestore,
   checkTrain,
   checkUpgrade,
   fortificationAt,
@@ -17,7 +18,8 @@ import {
   unitDef,
   type Check,
 } from '../engine/logic';
-import { BUILDINGS, ECONOMY, FORTIFICATIONS, FORTIFIED_HEX, TERRAIN, UNITS, type BuildingId, type UnitId } from '../rules';
+import { BUILDINGS, ECONOMY, FORTIFICATIONS, FORTIFIED_HEX, TERRAIN, TIME, UNITS, WOLVES, type BuildingId, type UnitId } from '../rules';
+import { mmss } from './clock';
 import { ResourceList } from './format';
 import { ownerOf } from '../engine/state';
 import type { GameApi, Session } from './useGame';
@@ -57,8 +59,8 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
   const t = world.tiles[tile];
   const terrain = TERRAIN[t.terrain];
   const structure = state.structures[tile];
-  const myTurn = game.myTurn;
-  const p = state.current;
+  const myTurn = state.status === 'playing';
+  const p = game.me;
   const unitsHere = state.units.filter((u) => u.tile === tile);
 
   const roadCheck = checkRoad(world, state, p, tile);
@@ -77,7 +79,8 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
   const fortify = myTurn ? checkFortifySettlement(state, p, tile) : null;
   const fortHexCheck = myTurn ? checkFortifyHex(world, state, p, tile) : { reason: '', soft: false };
   const walls = fortificationAt(state, tile, ownerId ?? state.forts[tile] ?? null);
-  const myMovable = myTurn ? unitsHere.filter((u) => u.owner === p && u.movesLeft > 0) : [];
+  const myMovable = myTurn ? unitsHere.filter((u) => u.owner === p) : [];
+  const restoreCheck = myTurn ? checkRestore(world, state, p, tile) : { reason: '', soft: false };
   const moving = game.movingUnits;
   const isMoving = (ids: number[]) => !!moving && moving.length === ids.length && ids.every((id) => moving.includes(id));
   const stackIds = myMovable.map((u) => u.id);
@@ -120,9 +123,26 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
         </button>
       </div>
 
-      {structure?.kind === 'building' && (
+      {structure?.kind === 'building' && !structure.burned && (
         <div className="mt-2 text-sm text-slate-300">
-          Produces <ResourceList value={buildingOutput(world, tile, structure.building)} sign /> {buildingDef(structure.building).description}
+          Produces <ResourceList value={buildingOutput(world, tile, structure.building)} sign /> a minute.{' '}
+          {buildingDef(structure.building).description}
+        </div>
+      )}
+      {structure?.kind === 'building' && structure.burning && (
+        <div className="mt-2 rounded-xl bg-orange-600/30 px-3 py-2 text-sm font-semibold text-orange-200">
+          🔥 On fire! Burns down in {Math.max(0, Math.ceil(WOLVES.burnTime - (state.time - structure.burning.since)))} s unless troops arrive.
+        </div>
+      )}
+      {structure?.kind === 'building' && structure.burned && (
+        <div className="mt-2 text-sm text-slate-300">
+          Burned down: produces nothing and its villager is gone. A free villager can move in and restore it.
+        </div>
+      )}
+      {structure?.kind === 'settlement' && (
+        <div className="mt-2 text-sm text-slate-300">
+          👥 {structure.villagers} free villager{structure.villagers === 1 ? '' : 's'} · next in {mmss(TIME.beat - structure.growth)}
+          {structure.growth >= TIME.beat - 0.05 ? ' (needs more food)' : ''}
         </div>
       )}
 
@@ -135,9 +155,9 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
             >
               {isMoving(stackIds)
                 ? 'Cancel'
-                : `Move all ${myMovable.length} · ⚔️${myMovable.reduce((t, u) => t + unitDef(u.type).power, 0)} · ${Math.min(
-                    ...myMovable.map((u) => u.movesLeft),
-                  )} moves`}
+                : `Move all ${myMovable.length} · ⚔️${myMovable.reduce((t, u) => t + unitDef(u.type).power, 0)} · 🏃${Math.min(
+                    ...myMovable.map((u) => unitDef(u.type).speed),
+                  )}/min`}
             </button>
           )}
           {unitsHere.map((u) => {
@@ -148,7 +168,7 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
                 <span className="h-2.5 w-2.5 rounded-full" style={{ background: state.players[u.owner].color }} />
                 <span className="font-semibold">{def.name}</span>
                 <span className="text-xs text-slate-400">
-                  ⚔️{def.power} · {u.movesLeft}/{def.moves} moves
+                  ⚔️{def.power} · 🏃{def.speed}/min{u.path.length ? ' · walking' : ''}
                 </span>
                 {mine && !moving && (
                   <button
@@ -161,7 +181,6 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
                 )}
                 {mine && (
                   <button
-                    disabled={u.movesLeft <= 0}
                     onClick={() => game.setMovingUnits(isMoving([u.id]) ? null : [u.id])}
                     className={`${moving ? 'ml-auto ' : ''}rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-40 ${
                       isMoving([u.id]) ? 'bg-amber-500 text-slate-950' : 'bg-sky-600'
@@ -175,8 +194,8 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
           })}
           {moving && (
             <div className="text-xs text-slate-400">
-              Tap an outlined tile: green to move, orange/red to attack (orange = better than even odds for the whole battle).
-              Off-road moves are 1 tile.
+              Tap an outlined tile: green to go there, orange/red to attack (orange = better than even odds). Steps into
+              settlements and walls are half speed.
             </div>
           )}
         </div>
@@ -199,7 +218,7 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
               detail="+2 VP"
               cost={
                 <>
-                  <ResourceList value={settlementCost(state, p)} /> 👥{ECONOMY.settlementPop}
+                  <ResourceList value={settlementCost(state, p)} /> 👥{ECONOMY.settlementPop} move in
                 </>
               }
               onClick={() => game.dispatch({ type: 'foundSettlement', tile })}
@@ -217,7 +236,7 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
                 detail={hasOutput ? <ResourceList value={out} sign /> : def.vp ? `+${def.vp} VP` : undefined}
                 cost={
                   <>
-                    <ResourceList value={def.cost} /> 👥{ECONOMY.buildingPop}
+                    <ResourceList value={def.cost} /> 👥1
                   </>
                 }
                 onClick={() => game.dispatch({ type: 'buildBuilding', tile, building: b })}
@@ -231,7 +250,7 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
                 key={u}
                 check={check}
                 title={`Train ${def.name}`}
-                detail={`⚔️${def.power} · ${def.moves} moves`}
+                detail={`⚔️${def.power} · 🏃${def.speed}/min`}
                 cost={
                   <>
                     <ResourceList value={def.cost} /> 👥{def.popCost}
@@ -270,6 +289,15 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
               onClick={() => game.dispatch({ type: 'upgradeBuilding', tile })}
             />
           )}
+          {visible(restoreCheck) && (
+            <ActionButton
+              check={restoreCheck}
+              title="Restore"
+              detail="works again"
+              cost={<>👥1 moves in</>}
+              onClick={() => game.dispatch({ type: 'restore', tile })}
+            />
+          )}
           {disbandRefund && (
             <ActionButton
               check={null}
@@ -280,9 +308,7 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
                   Refund <ResourceList value={disbandRefund} sign />
                 </>
               }
-              onClick={() => {
-                if (window.confirm(`Disband this ${structureName}?`)) game.dispatch({ type: 'disband', tile });
-              }}
+              onClick={() => game.dispatch({ type: 'disband', tile })}
             />
           )}
         </div>

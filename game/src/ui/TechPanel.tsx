@@ -1,4 +1,6 @@
 import { checkResearch, techDef } from '../engine/logic';
+import { researchLeft, researchRate } from '../engine/research';
+import { mmss } from './clock';
 import { TECHS, type TechId } from '../rules';
 import type { GameApi, Session } from './useGame';
 
@@ -6,7 +8,7 @@ export const TechPanel = ({ session, game, onClose }: { session: Session; game: 
   const { state } = session;
   const me = state.players[game.me];
   const techs = Object.keys(TECHS) as TechId[];
-  const myTurn = game.myTurn;
+  const rate = researchRate(state, game.me);
 
   return (
     <div className="pointer-events-auto absolute inset-0 flex items-end bg-black/50" onClick={onClose}>
@@ -21,7 +23,8 @@ export const TechPanel = ({ session, game, onClose }: { session: Session; game: 
           </button>
         </div>
         <p className="mb-3 text-xs text-slate-400">
-          Science banks up each turn (🔬 {Math.floor(me.resources.science)}). A chosen tech completes as soon as you have enough.
+          One tech at a time; switching keeps what you've done. There isn't time for all of them, so choose.
+          {rate > 1 ? ` Libraries: ${Math.round((rate - 1) * 100)}% faster.` : ''}
         </p>
         <div className="space-y-2">
           {techs.map((t) => {
@@ -29,10 +32,11 @@ export const TechPanel = ({ session, game, onClose }: { session: Session; game: 
             const known = me.techs.includes(t);
             const check = known ? null : checkResearch(state, game.me, t);
             const active = me.researching === t;
+            const done = me.research[t] ?? 0;
             return (
               <button
                 key={t}
-                disabled={known || !!check || !myTurn}
+                disabled={known || !!check || active}
                 onClick={() => {
                   game.dispatch({ type: 'research', tech: t });
                   onClose();
@@ -47,8 +51,13 @@ export const TechPanel = ({ session, game, onClose }: { session: Session; game: 
                   <span className="block text-xs text-slate-300">{def.description}</span>
                   {check && <span className="block text-[11px] text-amber-300">{check.reason}</span>}
                 </span>
-                <span className="ml-3 shrink-0 text-xs text-slate-300">
-                  {known ? '✓' : active ? `${Math.floor(me.resources.science)}/${def.cost}` : `🔬${def.cost}`}
+                <span className="ml-3 shrink-0 text-right text-xs text-slate-300">
+                  {known ? '✓' : `⏱ ${mmss(researchLeft(state, game.me, t))}`}
+                  {!known && done > 0 && (
+                    <span className="mt-1 block h-1 w-14 overflow-hidden rounded-full bg-slate-700">
+                      <span className="block h-full bg-indigo-400" style={{ width: `${(done / def.time) * 100}%` }} />
+                    </span>
+                  )}
                 </span>
               </button>
             );

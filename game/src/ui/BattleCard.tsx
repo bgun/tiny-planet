@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { unitDef } from '../engine/logic';
 import type { BattleReport, BattleSide, GameState, PlayerId } from '../engine/state';
 import type { UnitId } from '../rules';
@@ -58,7 +59,10 @@ const Side = ({
   );
 };
 
-/** Results of a battle: who fought, who fell, who won, what was taken. Shown to both players. */
+/** Seconds a battle card stays up on its own. */
+const SHOW_SECONDS = 6;
+
+/** Results of a battle: who fought, who fell, who won, what was taken. Doesn't stop the game; tap to close. */
 export const BattleCard = ({
   state,
   battle,
@@ -78,17 +82,23 @@ export const BattleCard = ({
   const headline = !involved ? 'Battle' : iWon ? 'Victory!' : 'Defeat';
   const walls = battle.fortificationName ? { name: battle.fortificationName, defense: battle.fortification } : null;
 
+  useEffect(() => {
+    const t = window.setTimeout(onClose, SHOW_SECONDS * 1000);
+    return () => window.clearTimeout(t);
+  }, [battle.id, onClose]);
+
   return (
-    <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/50 p-5" onClick={onClose}>
-      <div
-        className="w-full max-w-sm rounded-3xl bg-slate-900/95 p-5 text-slate-100 shadow-2xl ring-1 ring-white/10"
-        onClick={(e) => e.stopPropagation()}
+    <div className="pointer-events-none absolute inset-x-0 top-32 z-20 flex justify-center px-4">
+      <button
+        type="button"
+        onClick={onClose}
+        className="pointer-events-auto w-full max-w-sm rounded-3xl bg-slate-900/95 p-4 text-left text-slate-100 shadow-2xl ring-1 ring-white/10"
       >
         <div className="text-center text-3xl">{involved ? (iWon ? '⚔️🏆' : '⚔️💀') : '⚔️'}</div>
         <h2 className="mt-1 text-center text-2xl font-bold">{headline}</h2>
         <p className="mt-1 text-center text-sm text-slate-400">
           {nameOf(battle.attacker.player)} attacked {nameOf(battle.defender.player)}
-          {walls ? ` (${walls.name})` : ''} · {battle.rounds} round{battle.rounds === 1 ? '' : 's'}
+          {walls ? ` (${walls.name})` : ''} · {battle.rounds} duel{battle.rounds === 1 ? '' : 's'}
         </p>
 
         <div className="mt-4 flex gap-2">
@@ -102,10 +112,8 @@ export const BattleCard = ({
           {battle.captured && <div className="mt-0.5 font-semibold text-amber-300">Captured: {battle.captured}</div>}
         </div>
 
-        <button onClick={onClose} className="mt-4 w-full rounded-2xl bg-emerald-500 py-3 font-bold text-slate-950 active:bg-emerald-400">
-          OK
-        </button>
-      </div>
+        <div className="mt-2 text-center text-[11px] text-slate-500">Tap to close</div>
+      </button>
     </div>
   );
 };

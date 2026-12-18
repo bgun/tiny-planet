@@ -1,7 +1,8 @@
 // The rulebook, generated from the tables in src/rules/ so it always matches the game.
 import type { ReactNode } from 'react';
-import { BUILDINGS, ECONOMY, FORTIFICATIONS, FORTIFIED_HEX, RESOURCES, TECHS, TERRAIN, UNITS, VICTORY, WORLD, type BuildingId, type TerrainId, type TechId, type UnitId } from '../rules';
+import { BUILDINGS, ECONOMY, FORTIFICATIONS, FORTIFIED_HEX, RESEARCH, RESOURCES, TECHS, TERRAIN, TIME, UNITS, VICTORY, WOLVES, WORLD, type BuildingId, type TerrainId, type TechId, type UnitId } from '../rules';
 import { buildingDef, techDef, unitDef, upgradeFor } from '../engine/logic';
+import { mmss } from './clock';
 import { fmt, ICON, ResourceList } from './format';
 
 const terrainIds = Object.keys(TERRAIN) as TerrainId[];
@@ -37,6 +38,7 @@ const BuildingCard = ({ id }: { id: BuildingId }) => {
     techName(def.requiresTech) && `needs ${techName(def.requiresTech)}`,
     next && `upgrades to ${buildingDef(next).name}`,
     def.maxPerSettlement && `max ${def.maxPerSettlement} per settlement you own`,
+    def.researchBonus && `research +${pct(def.researchBonus)}`,
     def.vp && `+${def.vp} VP`,
   ].filter(Boolean);
 
@@ -50,7 +52,7 @@ const BuildingCard = ({ id }: { id: BuildingId }) => {
         <span className="text-xs text-slate-300">
           {base ? 'upgrade: ' : ''}
           <ResourceList value={def.cost} />
-          {!base && ` 👥${ECONOMY.buildingPop}`}
+          {!base && ' 👥1'}
         </span>
       </div>
       <div className="text-xs text-slate-400">
@@ -113,8 +115,9 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
     <div className="flex-1 overflow-y-auto px-4 pb-[max(env(safe-area-inset-bottom),1.5rem)]">
       <Section title="Goal">
         <p>
-          Two players take turns on a tiny hex planet. The game lasts the number of turns you pick ({VICTORY.turnOptions.join(', ')}).
-          Most victory points at the end wins; a tie goes to whoever holds more resources.
+          Two players build on a tiny hex planet at the same time, in real time. A day lasts {mmss(TIME.dayLength)}; the game
+          lasts the number of days you pick ({TIME.dayOptions.join(', ')}). Most victory points at the end wins; a tie goes to
+          whoever holds more resources.
         </p>
       </Section>
 
@@ -142,8 +145,21 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
         </p>
       </Section>
 
-      <Section title="Each turn">
-        <p>At the start of your turn: collect income, population grows toward its cap, research completes if you've banked enough science, and your units get their moves back. Then do as many actions as you can afford and end your turn.</p>
+      <Section title="Time, day and night">
+        <p>
+          • The sun circles the equator once a day, so half the planet is always in night. Every {TIME.beat} s (three times a day)
+          every building and settlement produces: that's a harvest.
+        </p>
+        <p>
+          • <b>Wolves</b> 🐺 roam the dark. A new one appears every night, so they add up. They move slowly ({WOLVES.speed} tiles a
+          minute), freeze and vanish in daylight, and come back where they were when night returns.
+        </p>
+        <p>
+          • Wolves never enter a hex with troops in it, but they hunt unguarded buildings within {WOLVES.huntRadius} tiles. A wolf
+          that stands on one for {WOLVES.burnTime} s burns it down: it stops producing and its villager dies. Troops arriving drive
+          the wolf off. Settlements are safe behind their walls.
+        </p>
+        <p>• A burned building can be restored by sending a free villager back into it.</p>
       </Section>
 
       <Section title="Terrain">
@@ -174,22 +190,23 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
 
       <Section title="Resources & population">
         <p>
-          {RESOURCES.map((r) => ICON[r]).join(' ')} Food, wood, ore and science are stockpiled. Science pays for research.
+          {RESOURCES.map((r) => ICON[r]).join(' ')} Food, wood and ore are stockpiled and paid out at each harvest.
         </p>
         <p>
           • Each settlement yields <ResourceList value={ECONOMY.settlementYield} sign />; your capital adds{' '}
           <ResourceList value={ECONOMY.capitalBonus} sign />.
         </p>
         <p>
-          • Population cap = food income ÷ {ECONOMY.foodPerPop}. Population grows by {ECONOMY.popGrowthPerSettlement} per turn for each settlement you own, up to the cap (and shrinks by {ECONOMY.popShrinkPerTurn} per turn if food drops below it).
+          • 👥 Villagers live in settlements. Each settlement gains one every {TIME.beat} s, as long as your food income can feed
+          everyone (one 🌾 per minute each, villagers, workers and troops). If food falls short you lose one per harvest.
         </p>
         <p>
-          • 👥 People are tied up for as long as what they work exists: settlement {ECONOMY.settlementPop} (your capital is free),
-          building {ECONOMY.buildingPop}, unit 1 each. You need enough free people to build.
+          • A building takes one free villager from the nearest settlement by road; training a unit takes one from that settlement;
+          founding a settlement moves {ECONOMY.settlementPop} villagers there.
         </p>
         <p>
           • Disband any building, settlement (not your capital) or unit to get {pct(ECONOMY.disbandRefund)} of its cost back
-          (rounded up) and free its people.
+          (rounded up); its people go back to the nearest settlement.
         </p>
       </Section>
 
@@ -204,7 +221,7 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
           shallows. Built one tile at a time, in any direction.
         </p>
         <p>
-          • <b>Settlement</b> (<ResourceList value={ECONOMY.settlementCost} /> 👥{ECONOMY.settlementPop}, +{pct(ECONOMY.settlementCostGrowth)}{' '}
+          • <b>Settlement</b> (<ResourceList value={ECONOMY.settlementCost} /> and {ECONOMY.settlementPop} villagers who move in, +{pct(ECONOMY.settlementCostGrowth)}{' '}
           for each settlement you already have): on land next to your road or bridge, at least {ECONOMY.minSettlementDistance} tiles
           from any other settlement.
         </p>
@@ -212,9 +229,9 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
 
       <Section title="Buildings">
         <p className="text-xs text-slate-400">
-          Every building goes on an empty tile or a road <b className="text-slate-200">next to one of your settlements</b>, never on{' '}
-          {names(unbuildable)}. Buildings work as roads (units cross them at full speed, even on mountains). Output depends on the
-          tile's terrain:
+          Every building goes on an empty tile or a road <b className="text-slate-200">next to any road, building or settlement</b>,
+          never on {names(unbuildable)}. Spreading out finds better land but is harder to guard from wolves. Buildings work as roads
+          (units cross them at full speed, even on mountains). Output per harvest depends on the tile's terrain:
         </p>
         {buildingIds.map((id) => (
           <BuildingCard key={id} id={id} />
@@ -226,7 +243,7 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
           <thead className="text-slate-400">
             <tr>
               <th className="py-1 text-left font-normal">Unit</th>
-              <th className="py-1 text-left font-normal">⚔️ power / moves</th>
+              <th className="py-1 text-left font-normal">⚔️ power / 🏃 tiles a minute</th>
               <th className="py-1 text-left font-normal">Cost</th>
             </tr>
           </thead>
@@ -244,7 +261,7 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
                     {needs.length > 0 && <div className="text-[11px] text-slate-400">needs {needs.join(' + ')}</div>}
                   </td>
                   <td className="py-1.5">
-                    {def.power} / {def.moves}
+                    {def.power} / {def.speed}
                   </td>
                   <td className="py-1.5">
                     <ResourceList value={def.cost} /> 👥{def.popCost}
@@ -254,20 +271,19 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
             })}
           </tbody>
         </table>
-        <p>• Train at your settlements. Units travel on any road, bridge, settlement, building or fortified hex.</p>
+        <p>• Train at your settlements. Units walk along any road, bridge, settlement, building or fortified hex.</p>
         <p>
-          • Full speed between roads, bridges and buildings. If a unit's move starts or ends on a settlement or bare fortified hex, it
-          moves just 1 tile that turn.
-        </p>
-        <p>• Units on the same hex can move together (Move all), at the slowest one's pace, and attack together.</p>
-        <p>
-          • <b>Battles</b> are fought out in one move. Each round the attacker wins with chance ⚔️ ÷ (⚔️ + 🛡️): ⚔️ is the attacking
-          stack's combined power, 🛡️ the defenders' combined power plus their fortification (added once). The round's loser
-          loses its weakest unit, until one side is wiped out. Both sides usually take losses.
+          • Speeds are on roads; a step into or out of a settlement or bare fortified hex takes {TIME.offRoadFactor}× as long. Units on
+          the same hex can move together (Move all), at the slowest one's pace.
         </p>
         <p>
-          • An empty enemy settlement fights with its walls alone: they can't be destroyed, but one winning round takes it. Walking
-          into an undefended enemy building or fortified hex captures it.
+          • <b>Battles</b> start when units try to move into a hex held by rival troops. They're fought as one-on-one duels, strongest
+          first: a unit wins with chance ⚔️ ÷ (⚔️ + rival ⚔️ + 🛡️ walls); the loser dies. It goes on until one side has no units
+          left. Equal units are 50/50; one warrior against two has to win twice.
+        </p>
+        <p>
+          • Troops standing on an undefended rival building burn it after {WOLVES.burnTime} s, like a wolf. Walking into an
+          undefended rival settlement captures it: one of your units settles there as a villager.
         </p>
       </Section>
 
@@ -296,12 +312,16 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
       </Section>
 
       <Section title="Research">
+        <p className="text-xs text-slate-400">
+          One tech at a time, taking the time shown (each Library makes it {pct(BUILDINGS.library.researchBonus)} faster; base rate{' '}
+          {RESEARCH.baseRate}×). Switching keeps your progress. All of them take{' '}
+          {mmss(techIds.reduce((t, id) => t + techDef(id).time, 0))}, more than a game, so choose.
+        </p>
         {techIds.map((t) => {
           const def = techDef(t);
           return (
             <p key={t}>
-              • <b>{def.name}</b> ({ICON.science}
-              {def.cost}
+              • <b>{def.name}</b> (⏱ {mmss(def.time)}
               {def.requires.length > 0 && `, after ${def.requires.map((r) => techName(r)).join(' + ')}`}): {def.description}
               {def.vp ? ` +${def.vp} VP.` : ''}
             </p>

@@ -4,7 +4,6 @@ export const ICON: Record<Resource, string> = {
   food: '🌾',
   wood: '🪵',
   ore: '🪨',
-  science: '🔬',
 };
 
 export const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));

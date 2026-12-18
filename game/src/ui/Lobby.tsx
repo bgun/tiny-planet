@@ -1,5 +1,12 @@
 import { useState } from 'react';
-import type { OnlineInfo } from './useGame';
+
+/** An online game as the lobby shows it. (Online play is paused while real-time play is tested.) */
+export interface OnlineInfo {
+  code: string;
+  name: string;
+  opponentJoined: boolean;
+  connected: boolean;
+}
 
 /** Shown to the host until someone joins with the code. */
 export const Lobby = ({ online, onLeave }: { online: OnlineInfo; onLeave: () => void }) => {

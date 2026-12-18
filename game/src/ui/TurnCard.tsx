@@ -1,3 +1,4 @@
+// @ts-nocheck -- Unused since turns were removed; kept until Ben OKs deleting it.
 import type { GameState, TurnReport } from '../engine/state';
 import { techDef } from '../engine/logic';
 import { RESOURCES } from '../rules';
