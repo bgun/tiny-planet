@@ -72,7 +72,7 @@ export const MainMenu = ({
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-6 overflow-y-auto bg-gradient-to-b from-slate-950 via-slate-900 to-indigo-950 px-6 py-8 text-slate-100">
       <div className="text-center">
         <div className="text-5xl">🪐</div>
-        <h1 className="mt-2 text-[3.375rem] leading-none font-bold tracking-[-0.045em]">tiny planet</h1>
+        <h1 className="mt-2 text-[3.375rem] leading-none font-bold tracking-[-0.025em]">tiny planet</h1>
         <p className="mt-2 text-sm text-slate-400">build, expand, conquer</p>
       </div>
 
