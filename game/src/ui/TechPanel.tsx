@@ -16,9 +16,10 @@ export const TechPanel = ({ session, game, onClose }: { session: Session; game: 
         className="max-h-[75vh] w-full overflow-y-auto rounded-t-3xl bg-slate-950/95 px-4 pb-[max(env(safe-area-inset-bottom),1rem)] pt-4 text-slate-100"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-1 flex items-center justify-between">
+        {/* Tapping anywhere on the header closes the panel, like the ✕. */}
+        <div className="mb-1 flex cursor-pointer items-center justify-between" onClick={onClose}>
           <h2 className="text-lg font-semibold">Research</h2>
-          <button onClick={onClose} className="rounded-full px-3 py-1 text-slate-400 active:bg-slate-800">
+          <button className="rounded-full px-3 py-1 text-slate-400 active:bg-slate-800" aria-label="Close">
             ✕
           </button>
         </div>

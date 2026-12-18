@@ -70,4 +70,6 @@ export const TORCHES = {
   lampMax: 32,
   lampRadius: 1.4,
   lampStrength: 0.55,
+  /** Player-colored parts of units and buildings glow this much in their own color at night. */
+  teamGlow: 0.7,
 };

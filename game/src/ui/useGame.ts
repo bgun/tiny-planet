@@ -4,7 +4,7 @@ import { attackChance, reachableTiles } from '../engine/logic';
 import { generateWorld, type World } from '../engine/mapgen';
 import { tick } from '../engine/sim';
 import { isDark } from '../engine/sun';
-import { createInitialState, type BattleReport, type BeatReport, type GameState, type PlayerId } from '../engine/state';
+import { createInitialState, type BattleReport, type GameState, type PlayerId } from '../engine/state';
 import { TIME } from '../rules';
 import { tickClock } from '../render/clock';
 import type { TileMark } from '../render/Highlights';
@@ -123,8 +123,6 @@ export const useGame = () => {
     if (battle) setSeenBattle(battle.id);
   }, [battle]);
 
-  /** This player's latest production beat (for the harvest toast). */
-  const beat: BeatReport | null = session?.state.lastBeat[me] ?? null;
 
   /**
    * Where the selected unit(s) can go (and how). Only recomputed when the selection, the map's tiles, or who stands
@@ -214,7 +212,6 @@ export const useGame = () => {
     setMovingUnits,
     battle,
     dismissBattle,
-    beat,
     marks,
     toast,
     focus,

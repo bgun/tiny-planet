@@ -7,9 +7,6 @@ export const dayOf = (time: number) => Math.floor(time / TIME.dayLength) + 1;
 /** 0–1 through the current day. */
 export const dayFraction = (time: number) => (time % TIME.dayLength) / TIME.dayLength;
 
-/** Seconds until the next production beat. */
-export const nextBeatIn = (time: number) => TIME.beat - (time % TIME.beat);
-
 /** "0:42" */
 export const mmss = (seconds: number) => {
   const s = Math.max(0, Math.ceil(seconds));

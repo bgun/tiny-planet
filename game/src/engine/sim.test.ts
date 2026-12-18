@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { income } from './logic';
 import type { World } from './mapgen';
 import { tick } from './sim';
 import { isDark, sunPhaseFor } from './sun';
@@ -10,16 +9,6 @@ describe('clock', () => {
   it('advances time by one tick', () => {
     const { world, state } = setup();
     expect(tick(world, state).time).toBeCloseTo(0.1);
-  });
-
-  it('pays a production beat every 60 s', () => {
-    const { world, state } = setup();
-    const before = state.players[0].resources.food;
-    const almost = runFor(world, state, 59.9);
-    expect(almost.players[0].resources.food).toBe(before);
-    const after = runFor(world, almost, 0.2);
-    expect(after.players[0].resources.food).toBe(before + income(world, state, 0).food);
-    expect(after.beats).toBe(1);
   });
 
   it('ends after maxDays', () => {
@@ -83,7 +72,7 @@ describe('how games end', () => {
     const { world, state } = setup(7, false, 1);
     const s = structuredClone(state);
     const spot = world.tiles.find((t) => t.terrain === 'plains' && !s.structures[t.id])!.id;
-    s.structures[spot] = { kind: 'settlement', owner: 1, capital: false, paid: {}, level: 1, villagers: 0, growth: 0 };
+    s.structures[spot] = { kind: 'settlement', owner: 1, capital: false, paid: {}, villagers: 0, growth: 0 };
     const end = runFor(world, s, TIME.dayLength + 0.2);
     expect(end.result).toEqual({ winner: 1, reason: 'time' });
   });

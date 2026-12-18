@@ -1,13 +1,15 @@
 // Greedy real-time AI: every TIME.aiInterval seconds, take a few of the best-scoring affordable actions and give
 // idle troops orders (raid, defend, guard buildings from wolves at night).
-import { BUILDINGS, ECONOMY, FORTIFICATIONS, RESOURCES, TECHS, TIME, UNITS, type BuildingId, type Resource, type Resources, type TechId, type UnitId } from '../rules';
+import { BUILDINGS, ECONOMY, WALLS, RESOURCES, TECHS, TIME, UNITS, type BuildingId, type Resource, type Resources, type TechId, type UnitId } from '../rules';
 import { applyAction, type Action } from './actions';
 import {
   attackChance,
   buildingDef,
   buildingOutput,
   checkBuilding,
-  checkFortifySettlement,
+  checkWall,
+  isFelled,
+  checkWallUpgrade,
   checkResearch,
   checkRestore,
   checkRoad,
@@ -79,7 +81,7 @@ const settlementTiles = (s: GameState, p?: PlayerId) =>
 const tilePotential = (world: World, s: GameState, p: PlayerId, tile: number) =>
   (Object.keys(BUILDINGS) as BuildingId[])
     .filter((b) => !buildingDef(b).upgradeOf && (!buildingDef(b).requiresTech || s.players[p].techs.includes(buildingDef(b).requiresTech as TechId)))
-    .reduce((best, b) => Math.max(best, worth(buildingOutput(world, tile, b))), 0);
+    .reduce((best, b) => Math.max(best, worth(buildingOutput(world, tile, b, s))), 0);
 
 /** Free villagers across all of a player's settlements. */
 const freeVillagers = (s: GameState, p: PlayerId) => settlementsOf(s, p).reduce((n, [, t]) => n + t.villagers, 0);
@@ -103,7 +105,7 @@ const scoreBuilding = (
   free = freeVillagers(s, p),
 ) => {
   const def = buildingDef(b);
-  const out = buildingOutput(world, tile, b);
+  const out = buildingOutput(world, tile, b, s);
   let score = needWorth(s, p, out) * 2.5 + firstOfItsKind(out, inc);
   // Every building employs someone; food grows population only while it's food (not housing) that limits it.
   const foodRoom = housing(s, p) - foodCap(world, s, p);
@@ -189,7 +191,7 @@ const pickEconomyAction = (
     for (const b of Object.keys(BUILDINGS) as BuildingId[]) {
       if (!checkBuilding(world, s, p, tile, b) && !blocksExit()) {
         let score = scoreBuilding(world, s, p, tile, b, inc, free);
-        const out = buildingOutput(world, tile, b);
+        const out = buildingOutput(world, tile, b, s);
         // Starting a resource we earn none of (ore, usually) is never put off: settling needs all three.
         const essential = firstOfItsKind(out, inc) > 0;
         // Farms are exempt from saving up for a settlement only while food actually limits growth.
@@ -235,22 +237,36 @@ const pickEconomyAction = (
     }
   }
 
-  // Fortify settlements that are threatened (or the capital, once the game is under way).
-  for (const tile of settlementTiles(s, p)) {
-    const up = checkFortifySettlement(s, p, tile);
-    if (!up || up.check) continue;
-    const near = hexDistances(world.tiles, tile, 5);
-    const threat = s.units.filter((u) => u.owner !== p && near.has(u.tile)).length;
-    const st = s.structures[tile];
+  // Ring settlements that are threatened by troops or wolves (or the capital, once the game is under way) with walls
+  // on the hexes around them, then upgrade those walls to stone.
+  for (const town of settlementTiles(s, p)) {
+    const near = hexDistances(world.tiles, town, 5);
+    const threat = s.units.filter((u) => u.owner !== p && near.has(u.tile)).length + s.wolves.filter((w) => near.has(w.tile)).length * 0.5;
+    const st = s.structures[town];
     const capital = st?.kind === 'settlement' && st.capital;
-    const score = threat * 3 + (capital && lateGame ? 3 : 0) - up.to - worth(FORTIFICATIONS[up.to - 1].cost) * 0.1;
-    if (score > 0) candidates.push({ action: { type: 'fortifySettlement', tile }, score });
+    const want = threat * 3 + (capital && lateGame ? 3 : 0);
+    for (const tile of world.tiles[town].neighbors) {
+      if (!checkWall(world, s, p, tile)) {
+        const score = want - 1 - worth(WALLS.wood.cost) * 0.1;
+        if (score > 0) candidates.push({ action: { type: 'buildWall', tile }, score });
+      } else if (checkWallUpgrade(s, p, tile) === null) {
+        const score = want - 2 - worth(WALLS.stone.cost) * 0.1;
+        if (score > 0) candidates.push({ action: { type: 'upgradeWall', tile }, score });
+      }
+    }
+  }
+
+  // A lumber camp on stumps makes nothing: give it up to free its villager.
+  for (const [key, st] of Object.entries(s.structures)) {
+    if (st.kind === 'building' && st.owner === p && !st.site && st.building === 'lumberCamp' && isFelled(world, s, Number(key))) {
+      candidates.push({ action: { type: 'disband', tile: Number(key) }, score: 5 });
+    }
   }
 
   // Burned buildings: a villager brings them back.
   for (const [key, st] of Object.entries(s.structures)) {
     if (st.kind === 'building' && st.owner === p && st.burned && !checkRestore(world, s, p, Number(key))) {
-      candidates.push({ action: { type: 'restore', tile: Number(key) }, score: 4 + worth(buildingOutput(world, Number(key), st.building)) * 2 });
+      candidates.push({ action: { type: 'restore', tile: Number(key) }, score: 4 + worth(buildingOutput(world, Number(key), st.building, s)) * 2 });
     }
   }
 
@@ -260,7 +276,7 @@ const pickEconomyAction = (
     const tile = Number(key);
     const up = checkUpgrade(s, p, tile);
     if (!up || up.check) continue;
-    const gain = worth(buildingOutput(world, tile, up.to)) - worth(buildingOutput(world, tile, st.building));
+    const gain = worth(buildingOutput(world, tile, up.to, s)) - worth(buildingOutput(world, tile, st.building, s));
     if (gain > 0) candidates.push({ action: { type: 'upgradeBuilding', tile }, score: 3 + gain * 2 - worth(buildingDef(up.to).cost) * 0.15 });
   }
 
@@ -306,10 +322,8 @@ const actionCost = (s: GameState, p: PlayerId, action: Action): Resources => {
   if (action.type === 'buildBuilding') return buildingDef(action.building).cost;
   if (action.type === 'foundSettlement') return settlementCost(s, p);
   if (action.type === 'train') return unitDef(action.unit).cost;
-  if (action.type === 'fortifySettlement') {
-    const up = checkFortifySettlement(s, p, action.tile);
-    return up ? FORTIFICATIONS[up.to - 1].cost : {};
-  }
+  if (action.type === 'buildWall') return WALLS.wood.cost;
+  if (action.type === 'upgradeWall') return WALLS.stone.cost;
   if (action.type === 'upgradeBuilding') {
     const st = s.structures[action.tile];
     const to = st?.kind === 'building' ? checkUpgrade(s, p, action.tile)?.to : null;
@@ -485,7 +499,7 @@ const disbandIfStuck = (world: World, s: GameState, p: PlayerId): GameState => {
   const housed = totalPop(s, p) >= housing(s, p) && affordable;
   if (!noOre && !housed && !front.some((t) => checkSettlement(world, s, p, t)?.reason.includes('villagers'))) return s;
   const victim = Object.entries(s.structures)
-    .filter(([k, st]) => ownerOf(st) === p && st.kind === 'building' && !st.site && buildingOutput(world, Number(k), st.building).food === 0)
+    .filter(([k, st]) => ownerOf(st) === p && st.kind === 'building' && !st.site && buildingOutput(world, Number(k), st.building, s).food === 0)
     .map(([k, st]) => ({ tile: Number(k), value: st.kind === 'building' ? scoreBuilding(world, s, p, Number(k), st.building) : 0 }))
     .sort((a, b) => a.value - b.value)[0];
   return victim ? (tryApply(world, s, p, { type: 'disband', tile: victim.tile }) ?? s) : s;

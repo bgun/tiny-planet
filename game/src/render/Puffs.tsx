@@ -13,7 +13,7 @@ const MAX_NEW = 12;
 
 /** What a tile's structure looks like, for spotting changes: '' for nothing or just a road/bridge. */
 const signature = (s: Structure | undefined) =>
-  s?.kind === 'building' ? `b:${s.building}` : s?.kind === 'settlement' ? `s:${s.level}` : '';
+  s?.kind === 'building' ? `b:${s.building}` : s?.kind === 'settlement' ? 's' : '';
 
 /** Tiles whose building or settlement was created, upgraded or removed between two states. */
 const changedTiles = (prev: GameState['structures'], next: GameState['structures']) => {

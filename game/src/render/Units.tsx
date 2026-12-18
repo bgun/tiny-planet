@@ -6,9 +6,10 @@ import { unitDef } from '../engine/logic';
 import { tileQuaternion, tileSize, tileTop } from './geometry';
 import { addPlacement, ModelGroups, type Placement } from './Models';
 import { torchStore } from './torchStore';
+import { torchLit } from './torchSpots';
 
 /** Where up to 6 units stand on a tile (fractions of the tile size). */
-const SPOTS: [number, number][] = [
+export const SPOTS: [number, number][] = [
   [0.38, 0.38],
   [-0.4, 0.3],
   [0.35, -0.4],
@@ -77,7 +78,8 @@ export const Units = ({
         const team = new THREE.Color(state.players[u.owner].color);
         if (u.owner === me && u.path.length) team.lerp(new THREE.Color('#ffffff'), 0.3);
         addPlacement(out, u.type, { matrix: new THREE.Matrix4().compose(pos, rot, new THREE.Vector3(scale, scale, scale)), team });
-        torches.push(pos.clone().addScaledVector(up, s * TORCH_HEIGHT));
+        // Its torch lights the ground around it while lit (twilight to sunrise).
+        if (torchLit(tile, state.time, state.sunPhase) > 0) torches.push(pos.clone().addScaledVector(up, s * TORCH_HEIGHT));
       });
     }
     // Villagers walking out to build: small figures in team colors (no torches; they don't scare wolves).

@@ -40,6 +40,8 @@ for (const name of MODEL_NAMES) useGLTF.preload(modelUrl(name));
 const TEAM_MATERIAL = 'team';
 /** Faces using this material glow: drawn unlit at full brightness (wolf eyes). */
 const GLOW_MATERIAL = 'eyes';
+/** Wolf eyes glow red. */
+const GLOW_COLOR = new THREE.Color('#ff2414');
 
 export interface Placement {
   matrix: THREE.Matrix4;
@@ -95,7 +97,7 @@ export const ModelInstances = ({ name, placements, burned = false }: { name: str
       const source = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
       const geometry = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
       if (source.name === GLOW_MATERIAL) {
-        out.push({ geometry, material: new THREE.MeshBasicMaterial({ color: source.color, toneMapped: false }), team: false });
+        out.push({ geometry, material: new THREE.MeshBasicMaterial({ color: GLOW_COLOR, toneMapped: false }), team: false });
         return;
       }
       const material = source.clone();
@@ -104,7 +106,7 @@ export const ModelInstances = ({ name, placements, burned = false }: { name: str
       if (team) material.color.set('#ffffff');
       if (burned) material.color.lerp(BURNED_COLOR, 0.85);
       material.roughness = 0.9;
-      out.push({ geometry, material: withTorchlight(material, 'model'), team });
+      out.push({ geometry, material: withTorchlight(material, 'model', team), team });
     });
     return out;
   }, [gltf, burned]);

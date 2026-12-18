@@ -2,12 +2,13 @@
 import {
   BUILDINGS,
   ECONOMY,
-  FORTIFICATIONS,
-  FORTIFIED_HEX,
+  FOREST_WOOD,
   RESOURCES,
+  SETTLEMENT_DEFENSE,
   TECHS,
   TERRAIN,
   UNITS,
+  WALLS,
   type BuildingDef,
   type BuildingId,
   type Resource,
@@ -236,58 +237,60 @@ const ownsBuilding = (state: GameState, p: PlayerId, building: BuildingId) =>
 
 // --- Fortifications ------------------------------------------------------------
 
-/** Upgrade your settlement to its next fortification level. Returns the target level and the check (null = ok). */
-export const checkFortifySettlement = (state: GameState, p: PlayerId, tile: number): { to: number; check: Check } | null => {
-  const s = state.structures[tile];
-  if (s?.kind !== 'settlement' || s.owner !== p || s.level >= FORTIFICATIONS.length) return null;
-  const next = FORTIFICATIONS[s.level];
-  const check = hasTech(state, p, next.requiresTech) ? affordCheck(state, p, next.cost) : soft(`Needs ${techDef(next.requiresTech as TechId).name}`);
-  return { to: s.level + 1, check };
-};
-
-/** Fortify a hex next to your settlement (which must be at least a Stronghold). */
-export const checkFortifyHex = (world: World, state: GameState, p: PlayerId, tile: number): Check => {
+/** Build a wooden wall on `tile`: land with (or next to) a road, bridge, or your settlement, building or wall. */
+export const checkWall = (world: World, state: GameState, p: PlayerId, tile: number): Check => {
   const here = state.structures[tile];
-  if (here?.kind === 'settlement') return hard('Settlements are fortified by upgrading them');
-  if (state.forts[tile] !== undefined) return hard('Already fortified');
-  if (!isLand(world, tile) && here?.kind !== 'building') return hard('Walls go on land');
+  if (state.walls[tile]) return hard('Already walled');
+  if (here?.kind === 'bridge' || (!here && !isLand(world, tile))) return hard('Walls go on land');
   if (here && ownerOf(here) !== null && ownerOf(here) !== p) return hard("That's the enemy's");
   if (enemyUnitsOn(state, p, tile)) return hard('Enemy troops here');
-  const towns = world.tiles[tile].neighbors
-    .map((nb) => state.structures[nb])
-    .filter((st): st is Extract<Structure, { kind: 'settlement' }> => st?.kind === 'settlement' && st.owner === p);
-  if (!towns.length) return hard('Must be next to your settlement');
-  if (!towns.some((t) => t.level >= FORTIFIED_HEX.minSettlementLevel)) {
-    return soft(`Needs a ${FORTIFICATIONS[FORTIFIED_HEX.minSettlementLevel - 1].name} next to it`);
-  }
-  return affordCheck(state, p, FORTIFIED_HEX.cost);
+  const linked = (t: number) => {
+    const st = state.structures[t];
+    return (!!st && (ownerOf(st) === null || ownerOf(st) === p)) || state.walls[t]?.owner === p;
+  };
+  if (!linked(tile) && !world.tiles[tile].neighbors.some(linked)) return hard('Must be next to your roads or buildings');
+  if (!hasTech(state, p, WALLS.wood.requiresTech)) return soft(`Needs ${techDef(WALLS.wood.requiresTech as TechId).name}`);
+  return affordCheck(state, p, WALLS.wood.cost);
 };
 
-/** The walls helping `defender` on `tile`: their settlement's level, or their fortified hex. */
+/** Upgrade your wooden wall on `tile` to stone. null = there's no wall of yours to upgrade. */
+export const checkWallUpgrade = (state: GameState, p: PlayerId, tile: number): Check | undefined => {
+  const wall = state.walls[tile];
+  if (wall?.owner !== p || wall.material !== 'wood') return undefined;
+  if (!hasTech(state, p, WALLS.stone.requiresTech)) return soft(`Needs ${techDef(WALLS.stone.requiresTech as TechId).name}`);
+  return affordCheck(state, p, WALLS.stone.cost);
+};
+
+/** Is there a wall on `tile` that blocks player `p` (anyone else's)? */
+export const enemyWall = (state: GameState, p: PlayerId, tile: number) => {
+  const wall = state.walls[tile];
+  return !!wall && wall.owner !== p;
+};
+
+/** The defenses helping `defender` on `tile`: their settlement there, plus their wall. */
 export const fortificationAt = (state: GameState, tile: number, defender: PlayerId | null) => {
+  if (defender === null) return { defense: 0, name: null };
   const s = state.structures[tile];
-  if (s?.kind === 'settlement' && s.owner === defender) {
-    const f = FORTIFICATIONS[s.level - 1];
-    return { defense: f.defense, name: f.name };
-  }
-  if (defender !== null && state.forts[tile] === defender) return { defense: FORTIFIED_HEX.defense, name: 'Fortified hex' };
-  return { defense: 0, name: null };
+  const town = s?.kind === 'settlement' && s.owner === defender;
+  const wall = state.walls[tile]?.owner === defender ? WALLS[state.walls[tile].material] : null;
+  const defense = (town ? SETTLEMENT_DEFENSE : 0) + (wall?.defense ?? 0);
+  const name = [town ? (s.capital ? 'Capital' : 'Settlement') : null, wall?.name ?? null].filter(Boolean).join(' + ') || null;
+  return { defense, name };
 };
 
 // --- Movement ----------------------------------------------------------------
 
 /**
- * Units travel on any structure (roads, bridges, settlements, buildings, even on mountains), fortified hexes, and open
- * land (plains, desert, forest). Never onto bare mountains, ice or water.
+ * Units travel on any structure (roads, bridges, settlements, buildings, even on mountains), walls, and open
+ * land (plains, desert, forest). Never onto bare mountains, ice or water. (Enemy walls block: see `enemyWall`.)
  */
 export const isTraversable = (world: World, state: GameState, tile: number) =>
-  !!state.structures[tile] || state.forts[tile] !== undefined || isLand(world, tile);
+  !!state.structures[tile] || !!state.walls[tile] || isLand(world, tile);
 
-/** A settlement or a bare fortified hex: slow to step into or out of. */
-const isStronghold = (state: GameState, tile: number) =>
-  state.structures[tile]?.kind === 'settlement' || (!state.structures[tile] && state.forts[tile] !== undefined);
+/** A settlement: slow to step into or out of. */
+const isSettlement = (state: GameState, tile: number) => state.structures[tile]?.kind === 'settlement';
 
-/** Full-speed tiles: roads, bridges and buildings. Settlements and bare fortified hexes are "off-road" stops. */
+/** Full-speed tiles: roads, bridges and buildings. Settlements are "off-road" stops. */
 const isRoadLike = (state: GameState, tile: number) => {
   const kind = state.structures[tile]?.kind;
   return kind === 'road' || kind === 'bridge' || kind === 'building';
@@ -298,7 +301,7 @@ export const isOffRoadStep = (state: GameState, from: number, to: number) => !is
 
 /** How much slower than road speed a step is: ×2 into/out of a settlement or fort, ×1.5 over open land, else ×1. */
 export const stepFactor = (state: GameState, from: number, to: number) => {
-  if (isStronghold(state, from) || isStronghold(state, to)) return TIME.offRoadFactor;
+  if (isSettlement(state, from) || isSettlement(state, to)) return TIME.offRoadFactor;
   if (!isRoadLike(state, from) || !isRoadLike(state, to)) return TIME.openLandFactor;
   return 1;
 };
@@ -308,7 +311,7 @@ export type MoveKind = 'move' | 'attack';
 /** Rival troops or a rival settlement on the tile: moving there means a fight or a capture. */
 export const isHostileTile = (state: GameState, p: PlayerId, tile: number) => {
   const s = state.structures[tile];
-  return enemyUnitsOn(state, p, tile) || (s?.kind === 'settlement' && s.owner !== p);
+  return enemyUnitsOn(state, p, tile) || (s?.kind === 'settlement' && s.owner !== p) || enemyWall(state, p, tile);
 };
 
 /** Can these units (all yours, all on one tile) head for `to` together? Returns the path if so. */
@@ -322,7 +325,7 @@ export const checkMove = (
   if (!units.length) return hard('No units');
   if (units.some((u) => u.owner !== p)) return hard('Not your unit');
   if (units.some((u) => u.tile !== units[0].tile)) return hard('Units must share a tile to move together');
-  const path = findPath(world, state, units[0].tile, to);
+  const path = findPath(world, state, units[0].tile, to, p);
   if (!path) return hard('No road there');
   return { ok: isHostileTile(state, p, to) ? 'attack' : 'move', path };
 };
@@ -381,11 +384,23 @@ export const emptyResources = (): Record<Resource, number> =>
   Object.fromEntries(RESOURCES.map((r) => [r, 0])) as Record<Resource, number>;
 
 /** Output of one building on one tile (before player-wide modifiers). */
-export const buildingOutput = (world: World, tile: number, building: BuildingId): Record<Resource, number> => {
+/** Wood a forest hex holds in all (FOREST_WOOD.min–max, fixed per hex). */
+export const forestWood = (tile: number) => {
+  const h = Math.imul(tile + 1, 2654435761) >>> 0;
+  return FOREST_WOOD.min + (h % (FOREST_WOOD.max - FOREST_WOOD.min + 1));
+};
+
+/** A forest whose wood is all cut: stumps. */
+export const isFelled = (world: World, state: GameState, tile: number) =>
+  world.tiles[tile].terrain === 'forest' && (state.woodCut[tile] ?? 0) >= forestWood(tile);
+
+/** Per-minute output of `building` on `tile`; with `state`, a felled forest gives no wood. */
+export const buildingOutput = (world: World, tile: number, building: BuildingId, state?: GameState): Record<Resource, number> => {
   const def = buildingDef(building);
   const mult = def.terrainMultiplier?.[world.tiles[tile].terrain] ?? 1;
   const out = emptyResources();
   for (const r of RESOURCES) out[r] = (def.produces[r] ?? 0) * mult;
+  if (state && isFelled(world, state, tile)) out.wood = 0;
   return out;
 };
 
@@ -406,7 +421,7 @@ export const incomeSources = (world: World, state: GameState, p: PlayerId) => {
       // Settlements make no resources, only villagers.
     } else if (s.kind === 'building' && !s.burned && !s.site) {
       const def = buildingDef(s.building);
-      add(def.name, buildingOutput(world, Number(tileKey), s.building));
+      add(def.name, buildingOutput(world, Number(tileKey), s.building, state));
       for (const r of RESOURCES) {
         const m = def.modifiers?.[r] ?? 0;
         if (m > best[r]) [best[r], bestFrom[r]] = [m, def.name];

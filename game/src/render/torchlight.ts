@@ -58,8 +58,19 @@ const FRAGMENT = /* glsl */ `
 }
 `;
 
-/** Add torchlight to a lit material (keeps any onBeforeCompile it already has). `key` names its shader program. */
-export const withTorchlight = <M extends THREE.Material>(material: M, key: string): M => {
+/** Player-colored parts glow softly at night so you can tell whose units and buildings are whose in the dark. */
+const TEAM_GLOW = /* glsl */ `
+{
+  float teamNight = 1.0 - smoothstep(-0.12, 0.2, dot(normalize(vTorchWorld), uTorchSun));
+  totalEmissiveRadiance += diffuseColor.rgb * teamNight * ${TORCHES.teamGlow.toFixed(2)};
+}
+`;
+
+/**
+ * Add torchlight to a lit material (keeps any onBeforeCompile it already has). `key` names its shader program.
+ * `teamGlow`: the material is a player-colored part, which also glows in its own color at night.
+ */
+export const withTorchlight = <M extends THREE.Material>(material: M, key: string, teamGlow = false): M => {
   const previous = material.onBeforeCompile.bind(material);
   material.onBeforeCompile = (shader, renderer) => {
     previous(shader, renderer);
@@ -79,9 +90,9 @@ export const withTorchlight = <M extends THREE.Material>(material: M, key: strin
       );
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${PARS}`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${FRAGMENT}`);
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${FRAGMENT}${teamGlow ? TEAM_GLOW : ''}`);
   };
   const previousKey = material.customProgramCacheKey.bind(material);
-  material.customProgramCacheKey = () => `${previousKey()}|torch-${key}`;
+  material.customProgramCacheKey = () => `${previousKey()}|torch-${key}${teamGlow ? '-team' : ''}`;
   return material;
 };

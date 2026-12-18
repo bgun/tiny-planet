@@ -1,6 +1,6 @@
 // The rulebook, generated from the tables in src/rules/ so it always matches the game.
 import type { ReactNode } from 'react';
-import { BUILDINGS, ECONOMY, FORTIFICATIONS, FORTIFIED_HEX, RESEARCH, RESOURCES, TECHS, TERRAIN, TIME, UNITS, WOLVES, WORLD, type BuildingId, type TerrainId, type TechId, type UnitId } from '../rules';
+import { BUILDINGS, ECONOMY, FOREST_WOOD, SETTLEMENT_DEFENSE, RESEARCH, RESOURCES, TECHS, TERRAIN, TIME, UNITS, WALLS, WOLVES, WORLD, type BuildingId, type TerrainId, type TechId, type UnitId } from '../rules';
 import { buildingDef, techDef, unitDef, upgradeFor } from '../engine/logic';
 import { mmss } from './clock';
 import { fmt, ICON, ResourceList } from './format';
@@ -122,8 +122,9 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
 
       <Section title="Time, day and night">
         <p>
-          • The sun circles the equator once a day, so half the planet is always in night. Every {TIME.beat} s (three times a day)
-          every building produces: that's a harvest. Settlements make no resources, only villagers.
+          • The sun circles the equator once a day, so half the planet is always in night. Buildings make their goods one at a
+          time (a farm making 3 food a minute finishes one every 20 s); the ring over each shows the next one coming. Settlements
+          make no resources, only villagers.
         </p>
         <p>
           • <b>Wolves</b> 🐺 roam the dark. A new one appears every night, so they add up. They run {WOLVES.speed} tiles a minute
@@ -171,7 +172,11 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
 
       <Section title="Resources & population">
         <p>
-          {RESOURCES.map((r) => ICON[r]).join(' ')} Food, wood and ore are stockpiled and paid out at each harvest.
+          {RESOURCES.map((r) => ICON[r]).join(' ')} Food, wood and ore are stockpiled as buildings make them. Rates are per minute.
+        </p>
+        <p>
+          • 🌲 Forests run out: each holds {FOREST_WOOD.min}–{FOREST_WOOD.max} wood (6–8 minutes of a lumber camp). Then
+          it's cut down to stumps and its camp makes no more wood; farms there work as before.
         </p>
         <p>
           • 🏠 Settlements house your people: {ECONOMY.capitalHousing} in your capital, {ECONOMY.settlementHousing} in each other
@@ -183,7 +188,7 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
         </p>
         <p>
           • 👥 Villagers live in settlements. Each settlement gains one every {ECONOMY.growthSeconds} s (up to {ECONOMY.maxGrowthBoost}× faster when you have plenty of spare food), as long as there's food and housing
-          for them (one 🌾 per minute each). If you're over either limit you lose one per harvest.
+          for them (one 🌾 per minute each). If you're over either limit you lose one a minute.
         </p>
         <p>
           • A building takes one free villager from the nearest settlement by road, who walks there ({ECONOMY.villagerSpeed} tiles a
@@ -217,7 +222,7 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
         <p className="text-xs text-slate-400">
           Every building goes on an empty tile or a road <b className="text-slate-200">next to any road, building or settlement</b>,
           never on {names(unbuildable)}. Spreading out finds better land but is harder to guard from wolves. Buildings work as roads
-          (units cross them at full speed, even on mountains). Output per harvest depends on the tile's terrain:
+          (units cross them at full speed, even on mountains). Output per minute depends on the tile's terrain:
         </p>
         {buildingIds.map((id) => (
           <BuildingCard key={id} id={id} />
@@ -257,9 +262,9 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
             })}
           </tbody>
         </table>
-        <p>• Train at your settlements. Units walk along any road, bridge, settlement, building or fortified hex.</p>
+        <p>• Train at your settlements. Units walk along any road, bridge, settlement or building, and over open land.</p>
         <p>
-          • Speeds are on roads; a step into or out of a settlement or bare fortified hex takes {TIME.offRoadFactor}× as long. Units on
+          • Speeds are on roads; a step into or out of a settlement takes {TIME.offRoadFactor}× as long. Units on
           the same hex can move together (Move all), at the slowest one's pace.
         </p>
         <p>
@@ -273,27 +278,36 @@ export const RulesPanel = ({ onClose }: { onClose: () => void }) => (
         </p>
       </Section>
 
-      <Section title="Fortifications">
-        <p>Upgrade a settlement one level at a time. Its defense is added once to whoever defends it.</p>
+      <Section title="Walls">
+        <p>
+          • Settlements give their defenders 🛡️ +{SETTLEMENT_DEFENSE}. Walls add more: build them on any hex by your roads,
+          buildings or settlements, including on top of a road, building or settlement.
+        </p>
         <table className="w-full text-xs">
           <tbody>
-            {FORTIFICATIONS.map((f, i) => (
-              <tr key={f.name} className="border-t border-white/5">
-                <td className="py-1.5 pr-2 text-sm">{f.name}</td>
-                <td className="py-1.5">🛡️ {f.defense}</td>
+            {Object.values(WALLS).map((w) => (
+              <tr key={w.name} className="border-t border-white/5">
+                <td className="py-1.5 pr-2 text-sm">{w.name}</td>
+                <td className="py-1.5">🛡️ +{w.defense}</td>
+                <td className="py-1.5">{w.breakSeconds} s to break</td>
                 <td className="py-1.5">
-                  {i === 0 ? 'start' : <ResourceList value={f.cost} />}
-                  {f.requiresTech && <span className="text-slate-400"> · {techName(f.requiresTech)}</span>}
+                  <ResourceList value={w.cost} />
+                  <span className="text-slate-400"> · {techName(w.requiresTech)}</span>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
         <p>
-          • <b>Fortified hex</b> (<ResourceList value={FORTIFIED_HEX.cost} />
-          ): walls on a hex next to your {FORTIFICATIONS[FORTIFIED_HEX.minSettlementLevel - 1].name} or better. Your defenders
-          there get 🛡️ +{FORTIFIED_HEX.defense}. Units can stand on it, and an enemy walking in takes it over.
+          • {WALLS.wood.name}s need {techName(WALLS.wood.requiresTech)}; {techName(WALLS.stone.requiresTech)} upgrades one to stone.
+          Your own troops and villagers pass through your walls.
         </p>
+        <p>
+          • Enemy troops can't walk onto your wall. Sent there, they stop beside it and break it down (one unit takes the time
+          above; more go faster), fighting anyone standing on it first. Once broken, the wall is gone.
+        </p>
+        <p>• Wolves never set foot on a wall, so a ring of walls keeps them away from everything inside.</p>
+        <p>• Wall the hexes around your holdings to ring them in; roads pass through gates.</p>
       </Section>
 
       <Section title="Research">

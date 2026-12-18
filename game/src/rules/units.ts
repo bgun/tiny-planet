@@ -2,8 +2,8 @@ import type { UnitDef } from './types';
 
 /**
  * Troops train at your settlements, using one of that settlement's villagers, and travel along roads, bridges,
- * settlements, buildings and fortified hexes.
- * Speed: tiles per minute road-to-road. A step that starts or ends anywhere else (a settlement or fortified hex)
+ * settlements and buildings (and open land).
+ * Speed: tiles per minute road-to-road. A step that starts or ends anywhere else (a settlement)
  *   takes TIME.offRoadFactor times as long. A stack travels at its slowest member's speed.
  * Power: battles are one-on-one duels, strongest first; a unit wins with chance power / (power + rival power).
  */

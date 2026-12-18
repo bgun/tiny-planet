@@ -1,13 +1,18 @@
 // Units walk tile to tile in real time. A move order gives every unit in the stack the same path and pace.
 import { TIME } from '../rules';
-import { arrive } from './combat';
-import { isTraversable, stepFactor, unitDef } from './logic';
+import { arrive, fight } from './combat';
+import { log, say } from './actions';
+import { enemyWall, isTraversable, stepFactor, unitDef } from './logic';
+import { WALLS } from '../rules';
 import { isDark } from './sun';
 import type { World } from './mapgen';
 import type { GameState, PlayerId, Unit } from './state';
 
-/** Shortest path along traversable tiles from `from` to `to` (excluding `from`, ending at `to`); null if none. */
-export const findPath = (world: World, state: GameState, from: number, to: number): number[] | null => {
+/**
+ * Shortest path along traversable tiles from `from` to `to` (excluding `from`, ending at `to`); null if none.
+ * For player `owner`, other players' walls are only ever the destination (to break in), never a way through.
+ */
+export const findPath = (world: World, state: GameState, from: number, to: number, owner?: PlayerId): number[] | null => {
   if (from === to) return [];
   const prev = new Map<number, number>([[from, -1]]);
   const queue = [from];
@@ -15,6 +20,7 @@ export const findPath = (world: World, state: GameState, from: number, to: numbe
     const t = queue[i];
     for (const nb of world.tiles[t].neighbors) {
       if (prev.has(nb) || !isTraversable(world, state, nb)) continue;
+      if (owner !== undefined && nb !== to && enemyWall(state, owner, nb)) continue;
       prev.set(nb, t);
       if (nb === to) {
         const path: number[] = [];
@@ -44,7 +50,7 @@ export const orderMove = (world: World, state: GameState, units: Unit[], to: num
     // A unit already mid-step finishes that step, then follows the new route from there.
     const midStep = u.path.length > 0 && u.progress > 0;
     const from = midStep ? u.path[0] : u.tile;
-    const rest = findPath(world, state, from, to);
+    const rest = findPath(world, state, from, to, u.owner);
     return { u, midStep, path: rest && (midStep ? [from, ...rest] : rest) };
   });
   if (routes.some((r) => !r.path)) return false;
@@ -59,11 +65,36 @@ export const orderMove = (world: World, state: GameState, units: Unit[], to: num
   return true;
 };
 
+/**
+ * Units held up by an enemy wall on `tile`: troops standing on it are fought first (they get the wall's bonus); with
+ * nobody left on it, every besieger wears it down by a tick a tick. When it falls it's gone and they walk on in.
+ */
+const besiege = (state: GameState, units: Unit[], tile: number) => {
+  const wall = state.walls[tile];
+  // Attackers of each player (normally just one side) work separately; the first stack decides who fights.
+  const attackers = units.filter((u) => u.owner === units[0].owner);
+  if (state.units.some((u) => u.tile === tile && u.owner === wall.owner)) {
+    fight(state, attackers, tile);
+    return;
+  }
+  wall.damage += TIME.tick * attackers.length;
+  if (wall.damage + 1e-6 < WALLS[wall.material].breakSeconds) return;
+  delete state.walls[tile];
+  say(state, tile, 'Breached!');
+  log(state, `${state.players[attackers[0].owner].name} broke through ${state.players[wall.owner].name === 'You' ? 'your' : `${state.players[wall.owner].name}'s`} ${WALLS[wall.material].name.toLowerCase()}`, attackers[0].owner);
+};
+
 /** Move every walking unit; units reaching a tile on the same tick arrive together, one group per owner and tile. */
 export const advanceUnits = (world: World, state: GameState) => {
   const arrivals = new Map<string, { owner: PlayerId; tile: number; ids: number[] }>();
+  const sieges = new Map<number, Unit[]>();
   for (const u of state.units) {
     if (!u.path.length) continue;
+    // An enemy wall ahead: wait beside it and break it down (see besiege).
+    if (enemyWall(state, u.owner, u.path[0])) {
+      sieges.set(u.path[0], [...(sieges.get(u.path[0]) ?? []), u]);
+      continue;
+    }
     u.progress += TIME.tick / u.stepTime;
     if (u.progress < 1 - 1e-6) continue;
     const key = `${u.owner}:${u.path[0]}`;
@@ -71,6 +102,7 @@ export const advanceUnits = (world: World, state: GameState) => {
     group.ids.push(u.id);
     arrivals.set(key, group);
   }
+  for (const [tile, units] of sieges) besiege(state, units, tile);
   for (const { tile, ids } of arrivals.values()) {
     const units = state.units.filter((u) => ids.includes(u.id));
     if (!units.length) continue;
@@ -106,8 +138,10 @@ export const advanceHunts = (world: World, state: GameState) => {
       !wolf ||
       !isDark(world.tiles[wolf.tile], state.time, state.sunPhase) ||
       !isTraversable(world, state, wolf.tile) ||
-      !findPath(world, state, units[0].tile, wolf.tile);
+      !findPath(world, state, units[0].tile, wolf.tile, units[0].owner);
     if (lost) {
+      // The wolf got away (onto a mountain, out of reach, or into daylight).
+      if (wolf) say(state, units[0].tile, 'Lost it…');
       for (const u of units) {
         delete u.hunting;
         // Finish the step underway, then stop.

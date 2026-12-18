@@ -1,21 +1,17 @@
-import type { FortificationDef, Resources } from './types';
+import type { Resources } from './types';
+
+/** Every settlement gives its owner's defenders this much, added once to the defending stack's power. */
+export const SETTLEMENT_DEFENSE = 1;
 
 /**
- * Settlement fortification levels. Every settlement starts at level 1 and can be upgraded one level at a time.
- * The level's `defense` is added ONCE to the combined power of whoever defends the settlement (or fights alone
- * if it's empty: walls can't be destroyed, but an attacker must win a round against them to capture it).
+ * Walls go on a hex (alone or with a road, building or settlement on it). Enemy troops can't step onto one: they wait
+ * beside it and wear it down (`breakSeconds` for one unit; each extra unit speeds that up), fighting any defenders on
+ * it first. Wolves never enter a wall hex. The owner's units on it get `defense` (on top of a settlement's).
+ * Stone is an upgrade of a wooden wall; `cost` is what that step costs.
  */
-export const FORTIFICATIONS: FortificationDef[] = [
-  { name: 'Settlement', defense: 1, cost: {}, model: 'settlement_1' },
-  { name: 'Stronghold', defense: 2, cost: { wood: 4, ore: 4 }, model: 'settlement_2' },
-  { name: 'Fortress', defense: 3, cost: { wood: 6, ore: 8 }, requiresTech: 'masonry', model: 'settlement_3' },
-  { name: 'Citadel', defense: 4, cost: { wood: 6, ore: 14 }, requiresTech: 'engineering', model: 'settlement_4' },
-];
-
-/** Fortifying a hex next to your settlement: walls that help whoever of yours defends it. */
-export const FORTIFIED_HEX = {
-  defense: 1,
-  cost: { wood: 2, ore: 3 } as Resources,
-  /** The neighboring settlement must be at least this level (2 = Stronghold). */
-  minSettlementLevel: 2,
+export const WALLS = {
+  wood: { name: 'Wooden wall', cost: { wood: 3 } as Resources, defense: 1, breakSeconds: 15, requiresTech: 'woodFortification' },
+  stone: { name: 'Stone wall', cost: { wood: 2, ore: 4 } as Resources, defense: 2, breakSeconds: 40, requiresTech: 'masonry' },
 };
+
+export type WallMaterial = keyof typeof WALLS;

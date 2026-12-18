@@ -5,8 +5,10 @@ import {
   checkBuilding,
   checkRoad,
   checkSettlement,
-  checkFortifyHex,
-  checkFortifySettlement,
+  checkWall,
+  forestWood,
+  isFelled,
+  checkWallUpgrade,
   checkRestore,
   checkTrain,
   checkUpgrade,
@@ -18,7 +20,7 @@ import {
   unitDef,
   type Check,
 } from '../engine/logic';
-import { BUILDINGS, ECONOMY, FORTIFICATIONS, FORTIFIED_HEX, TERRAIN, UNITS, WOLVES, type BuildingId, type UnitId } from '../rules';
+import { BUILDINGS, ECONOMY, TERRAIN, WALLS, UNITS, WOLVES, type BuildingId, type UnitId } from '../rules';
 import { mmss } from './clock';
 import { isDark } from '../engine/sun';
 import { ResourceList } from './format';
@@ -79,9 +81,11 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
   const owner = ownerId === null ? null : state.players[ownerId];
   const disbandRefund = myTurn ? disbandValue(state, p, tile) : null;
   const upgrade = myTurn ? checkUpgrade(state, p, tile) : null;
-  const fortify = myTurn ? checkFortifySettlement(state, p, tile) : null;
-  const fortHexCheck = myTurn ? checkFortifyHex(world, state, p, tile) : { reason: '', soft: false };
-  const walls = fortificationAt(state, tile, ownerId ?? state.forts[tile] ?? null);
+  const wallCheck = myTurn ? checkWall(world, state, p, tile) : { reason: '', soft: false };
+  const wallUpgrade = myTurn ? checkWallUpgrade(state, p, tile) : undefined;
+  const wall = state.walls[tile];
+  const felled = isFelled(world, state, tile);
+  const walls = fortificationAt(state, tile, ownerId ?? wall?.owner ?? null);
   const myMovable = myTurn ? unitsHere.filter((u) => u.owner === p) : [];
   const restoreCheck = myTurn ? checkRestore(world, state, p, tile) : { reason: '', soft: false };
   const moving = game.movingUnits;
@@ -92,52 +96,49 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
     : structure.kind === 'building'
       ? buildingDef(structure.building).name
       : structure.kind === 'settlement'
-        ? structure.capital && structure.level === 1
+        ? structure.capital
           ? 'Capital'
-          : `${structure.capital ? 'Capital · ' : ''}${FORTIFICATIONS[structure.level - 1].name}`
+          : 'Settlement'
         : structure.kind === 'bridge'
           ? 'Bridge'
           : 'Road';
 
   return (
     <div className="pointer-events-auto max-h-[42vh] overflow-y-auto rounded-t-3xl bg-slate-950/90 px-4 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-3 text-slate-100 shadow-2xl backdrop-blur">
-      <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-slate-600" />
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <div className="text-lg font-semibold">
-            {structureName ? `${structureName} · ` : ''}
-            {terrain.name}
+      {/* Tapping the handle or header closes the panel, like the ✕. */}
+      <div className="cursor-pointer" onClick={() => game.setSelected(null)}>
+        <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-slate-600" />
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div className="text-lg font-semibold">
+              {structureName ? `${structureName} · ` : ''}
+              {felled ? 'Stumps' : terrain.name}
+            </div>
+            <div className="text-xs text-slate-400">
+              {owner && (
+                <span>
+                  <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: owner.color }} />
+                  {game.nameOf(ownerId!)}
+                  {' · '}
+                </span>
+              )}
+              {terrain.transport === null ? 'Impassable' : terrain.transport === 'bridge' ? 'Bridges only' : 'Walkable'}
+              {terrain.buildable ? '' : ' · Unbuildable'}
+              {t.terrain === 'forest' && !felled && ` · 🪵 ${forestWood(tile) - (state.woodCut[tile] ?? 0)} wood left`}
+              {wall && ` · 🧱 ${WALLS[wall.material].name}${wall.owner !== ownerId ? ` (${game.nameOf(wall.owner)})` : ''}`}
+              {wall && wall.damage > 0 && ` · ${Math.round((100 * wall.damage) / WALLS[wall.material].breakSeconds)}% broken`}
+              {walls.defense > 0 && ` · 🛡️ +${walls.defense} defense`}
+            </div>
           </div>
-          <div className="text-xs text-slate-400">
-            {owner && (
-              <span>
-                <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: owner.color }} />
-                {game.nameOf(ownerId!)}
-                {' · '}
-              </span>
-            )}
-            {terrain.transport === null ? 'Impassable' : terrain.transport === 'bridge' ? 'Bridges only' : 'Walkable'}
-            {terrain.buildable ? '' : ' · Unbuildable'}
-            {walls.defense > 0 && ` · 🛡️ +${walls.defense} defense`}
-          </div>
+          <button className="rounded-full px-3 py-1 text-slate-400 active:bg-slate-800" aria-label="Close">
+            ✕
+          </button>
         </div>
-        <button onClick={() => game.setSelected(null)} className="rounded-full px-3 py-1 text-slate-400 active:bg-slate-800" aria-label="Close">
-          ✕
-        </button>
       </div>
 
-      {structure?.kind === 'building' && structure.site && (
-        <div className="mt-2 rounded-xl bg-amber-500/15 px-3 py-2 text-sm text-amber-200">
-          🔨{' '}
-          {structure.site.arrived
-            ? `Being built: ${Math.ceil(structure.site.left)} s left`
-            : 'A villager is walking over to build this'}
-          {structure.burned ? ' (restoring)' : ''}
-        </div>
-      )}
       {structure?.kind === 'building' && !structure.burned && !structure.site && (
         <div className="mt-2 text-sm text-slate-300">
-          Produces <ResourceList value={buildingOutput(world, tile, structure.building)} sign /> a minute.{' '}
+          Produces <ResourceList value={buildingOutput(world, tile, structure.building, state)} sign /> a minute.{' '}
           {buildingDef(structure.building).description}
         </div>
       )}
@@ -247,7 +248,7 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
           )}
           {buildingChecks.map(({ b, check }) => {
             const def = buildingDef(b);
-            const out = buildingOutput(world, tile, b);
+            const out = buildingOutput(world, tile, b, state);
             const hasOutput = Object.values(out).some((v) => v > 0);
             return (
               <ActionButton
@@ -281,29 +282,29 @@ export const TilePanel = ({ session, tile, game }: { session: Session; tile: num
               />
             );
           })}
-          {fortify && visible(fortify.check) && (
+          {visible(wallCheck) && (
             <ActionButton
-              check={fortify.check}
-              title={`Fortify: ${FORTIFICATIONS[fortify.to - 1].name}`}
-              detail={`🛡️${FORTIFICATIONS[fortify.to - 2].defense}→${FORTIFICATIONS[fortify.to - 1].defense}`}
-              cost={<ResourceList value={FORTIFICATIONS[fortify.to - 1].cost} />}
-              onClick={() => game.dispatch({ type: 'fortifySettlement', tile })}
+              check={wallCheck}
+              title="Build wooden wall"
+              detail={`🛡️ +${WALLS.wood.defense} · keeps wolves out`}
+              cost={<ResourceList value={WALLS.wood.cost} />}
+              onClick={() => game.dispatch({ type: 'buildWall', tile })}
             />
           )}
-          {visible(fortHexCheck) && (
+          {wallUpgrade !== undefined && visible(wallUpgrade) && (
             <ActionButton
-              check={fortHexCheck}
-              title="Fortify hex"
-              detail={`🛡️ +${FORTIFIED_HEX.defense}`}
-              cost={<ResourceList value={FORTIFIED_HEX.cost} />}
-              onClick={() => game.dispatch({ type: 'fortifyHex', tile })}
+              check={wallUpgrade}
+              title="Upgrade to stone wall"
+              detail={`🛡️ +${WALLS.wood.defense}→+${WALLS.stone.defense} · ${WALLS.wood.breakSeconds}→${WALLS.stone.breakSeconds} s to break`}
+              cost={<ResourceList value={WALLS.stone.cost} />}
+              onClick={() => game.dispatch({ type: 'upgradeWall', tile })}
             />
           )}
           {upgrade && visible(upgrade.check) && (
             <ActionButton
               check={upgrade.check}
               title={`Upgrade to ${buildingDef(upgrade.to).name}`}
-              detail={<ResourceList value={buildingOutput(world, tile, upgrade.to)} sign />}
+              detail={<ResourceList value={buildingOutput(world, tile, upgrade.to, state)} sign />}
               cost={<ResourceList value={buildingDef(upgrade.to).cost} />}
               onClick={() => game.dispatch({ type: 'upgradeBuilding', tile })}
             />

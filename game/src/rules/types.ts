@@ -61,18 +61,6 @@ export interface UnitDef {
   requiresBuilding?: string;
 }
 
-/** One settlement fortification level (level 1 = a plain settlement). */
-export interface FortificationDef {
-  name: string;
-  /** Added once to the defending stack's combined power. */
-  defense: number;
-  /** Cost to upgrade TO this level. */
-  cost: Resources;
-  requiresTech?: string;
-  /** Model file in game/public/models (without .glb). */
-  model: string;
-}
-
 export interface TechDef {
   name: string;
   description: string;

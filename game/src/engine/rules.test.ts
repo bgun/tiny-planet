@@ -1,11 +1,9 @@
-// Rules that carried over from the turn-based game: placement, outputs, upgrades, roads, bridges, fortifications.
+// Rules that carried over from the turn-based game: placement, outputs, upgrades, roads, bridges, settlement defense.
 import { describe, expect, it } from 'vitest';
 import { IllegalActionError } from './actions';
 import {
   buildingOutput,
   checkBuilding,
-  checkFortifyHex,
-  checkFortifySettlement,
   checkRoad,
   checkSettlement,
   checkUpgrade,
@@ -42,7 +40,7 @@ describe('placement rules', () => {
     const mountain = findTile(world, (id) => world.tiles[id].terrain === 'mountain' && world.tiles[id].neighbors.some((n) => world.tiles[n].terrain === 'plains'))!;
     const s = rich(structuredClone(state));
     const town = world.tiles[mountain].neighbors.find((n) => world.tiles[n].terrain === 'plains')!;
-    s.structures[town] = { kind: 'settlement', owner: 0, capital: false, paid: {}, level: 1, villagers: 3, growth: 0 };
+    s.structures[town] = { kind: 'settlement', owner: 0, capital: false, paid: {}, villagers: 3, growth: 0 };
     expect(checkRoad(world, s, 0, mountain)?.reason).toMatch(/Impassable/);
     expect(checkBuilding(world, s, 0, mountain, 'mine')?.reason).toMatch(/Upgrade a Quarry/);
     expect(buildingOutput(world, mountain, 'quarry').ore).toBe(2);
@@ -146,31 +144,11 @@ describe('disbanding', () => {
   });
 });
 
-describe('fortifications', () => {
-  it('settlements fortify step by step (tech-gated) up to Citadel', () => {
+describe('settlement defense', () => {
+  it('a settlement gives its own defenders +1 (walls add more: see walls.test)', () => {
     const { world, state } = setup();
-    const s = rich(state);
     const cap = world.starts[0];
-    expect(fortificationAt(s, cap, 0)).toEqual({ defense: 1, name: 'Settlement' });
-    let t = act(world, s, 0, { type: 'fortifySettlement', tile: cap });
-    expect(fortificationAt(t, cap, 0)).toEqual({ defense: 2, name: 'Stronghold' });
-    expect(checkFortifySettlement(t, 0, cap)).toMatchObject({ to: 3, check: { soft: true } });
-    t.players[0].techs.push('masonry', 'engineering');
-    t = act(world, t, 0, { type: 'fortifySettlement', tile: cap });
-    t = act(world, t, 0, { type: 'fortifySettlement', tile: cap });
-    expect(fortificationAt(t, cap, 0).name).toBe('Citadel');
-    expect(checkFortifySettlement(t, 0, cap)).toBeNull();
-  });
-
-  it('hexes next to a Stronghold can be fortified and help only their owner', () => {
-    const { world, state } = setup();
-    const s = rich(state);
-    const cap = world.starts[0];
-    const hex = world.tiles[cap].neighbors.find((n) => isLand(world, n) && !s.structures[n])!;
-    expect(checkFortifyHex(world, s, 0, hex)).toMatchObject({ soft: true });
-    const t = act(world, act(world, s, 0, { type: 'fortifySettlement', tile: cap }), 0, { type: 'fortifyHex', tile: hex });
-    expect(t.forts[hex]).toBe(0);
-    expect(fortificationAt(t, hex, 0)).toEqual({ defense: 1, name: 'Fortified hex' });
-    expect(fortificationAt(t, hex, 1).defense).toBe(0);
+    expect(fortificationAt(state, cap, 0)).toEqual({ defense: 1, name: 'Capital' });
+    expect(fortificationAt(state, cap, 1).defense).toBe(0);
   });
 });

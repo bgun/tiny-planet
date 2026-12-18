@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILDINGS, ECONOMY, FORTIFICATIONS, RESOURCES, TECHS, UNITS } from '.';
+import { BUILDINGS, ECONOMY, RESOURCES, TECHS, UNITS } from '.';
 import { TIME } from './time';
 
 describe('rule tables', () => {
@@ -29,7 +29,7 @@ describe('rule tables', () => {
     expect('monument' in BUILDINGS).toBe(false);
     expect('mathematics' in TECHS).toBe(false);
     expect('philosophy' in TECHS).toBe(false);
-    for (const def of [...Object.values(BUILDINGS), ...Object.values(TECHS), ...FORTIFICATIONS]) expect('vp' in def).toBe(false);
+    for (const def of [...Object.values(BUILDINGS), ...Object.values(TECHS)]) expect('vp' in def).toBe(false);
   });
   it('makes roads cost ore; settlements house people, only the capital feeds', () => {
     expect(ECONOMY.roadCost).toEqual({ wood: 1, ore: 1 });

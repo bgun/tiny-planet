@@ -1,4 +1,4 @@
-import { ECONOMY, PLAYER_COLORS, RESOURCES, type BuildingId, type Resource, type Resources, type TechId, type UnitId } from '../rules';
+import { ECONOMY, PLAYER_COLORS, RESOURCES, type BuildingId, type Resource, type Resources, type TechId, type UnitId, type WallMaterial } from '../rules';
 import type { World } from './mapgen';
 import { sunPhaseFor } from './sun';
 
@@ -23,7 +23,7 @@ export type Structure =
   | { kind: 'road' }
   | { kind: 'bridge' }
   /**
-   * `paid` = what was spent on it (for disband refunds). `level` indexes FORTIFICATIONS (1 = plain settlement).
+   * `paid` = what was spent on it (for disband refunds).
    * `villagers` = free people living here; `growth` = seconds toward the next one.
    */
   | {
@@ -31,7 +31,6 @@ export type Structure =
       owner: PlayerId;
       capital: boolean;
       paid: Resources;
-      level: number;
       villagers: number;
       growth: number;
       /** A wolf pack (3+) is tearing it down; destroyed after WOLVES.packBurnTime unless troops come. */
@@ -48,7 +47,17 @@ export type Structure =
       burning?: { by: PlayerId | 'wolf'; since: number };
       /** Under construction (or being restored): its villager is on the way, then builds for `left` seconds. */
       site?: { left: number; arrived: boolean };
+      /** 0–1 toward the next item it makes (one at a time), and when it last finished one. */
+      making?: number;
+      madeAt?: number;
     };
+
+/** A wall on a hex. `damage` = unit-seconds of siege so far; it falls at WALLS[material].breakSeconds. */
+export interface Wall {
+  owner: PlayerId;
+  material: WallMaterial;
+  damage: number;
+}
 
 export interface Unit {
   id: number;
@@ -99,18 +108,18 @@ export interface LogEntry {
   text: string;
 }
 
+/** A short message over a tile (a unit or building speaking), shown for a few seconds as a speech bubble. */
+export interface Bubble {
+  time: number;
+  tile: number;
+  text: string;
+}
+
 export interface IncomeSource {
   label: string;
   /** How many of this source contributed (e.g. 3 farms). */
   count: number;
   output: Record<Resource, number>;
-}
-
-/** One production beat's income for a player (shown as a toast). */
-export interface BeatReport {
-  player: PlayerId;
-  time: number;
-  gained: Record<Resource, number>;
 }
 
 export interface BattleSide {
@@ -128,9 +137,9 @@ export interface BattleReport {
   attacker: BattleSide;
   /** null player = an empty enemy settlement fighting with its walls alone. */
   defender: BattleSide;
-  /** Fortification added to the defenders' power (settlement level or fortified hex). */
+  /** Fortification added to the defenders' power (settlement and wall). */
   fortification: number;
-  /** e.g. "Fortress" or "Fortified hex"; null in the open. */
+  /** e.g. "Settlement + Stone wall"; null in the open. */
   fortificationName: string | null;
   rounds: number;
   /** The attacker's chance of winning, before the dice. */
@@ -153,15 +162,17 @@ export interface GameState {
   time: number;
   /** Optional time limit in days; null = play until someone wins. */
   maxDays: number | null;
-  /** Production beats paid so far. */
+  /** Beats (minutes) checked for starvation so far. */
   beats: number;
   /** Sun angle at time 0 (radians), so both capitals start in morning light. */
   sunPhase: number;
   players: [PlayerState, PlayerState];
   /** Keyed by tile id. One structure per tile. */
   structures: Record<number, Structure>;
-  /** Fortified hexes (walls next to a settlement), keyed by tile id → owner. Can share a tile with a structure. */
-  forts: Record<number, PlayerId>;
+  /** Wood taken from each forest hex so far (see FOREST_WOOD); a forest with none left is stumps. */
+  woodCut: Record<number, number>;
+  /** Walls by tile (a hex can have a wall as well as a road, building or settlement). */
+  walls: Record<number, Wall>;
   units: Unit[];
   nextUnitId: number;
   wolves: Wolf[];
@@ -173,11 +184,11 @@ export interface GameState {
   /** RNG state for combat; advanced deterministically. */
   rng: number;
   log: LogEntry[];
+  /** Recent speech bubbles, newest last (capped). */
+  bubbles: Bubble[];
   /** Recent battles, newest last (capped). */
   battles: BattleReport[];
   nextBattleId: number;
-  /** Latest production beat per player. */
-  lastBeat: [BeatReport | null, BeatReport | null];
   status: 'playing' | 'ended';
   /** How it ended (once status is 'ended'). winner null = draw. */
   result: GameResult | null;
@@ -218,7 +229,6 @@ export const createInitialState = (world: World, opts: NewGameOptions): GameStat
       owner,
       capital: true,
       paid: {},
-      level: 1,
       villagers: ECONOMY.startingPopulation - ECONOMY.startingUnits.length,
       growth: 0,
     };
@@ -236,7 +246,8 @@ export const createInitialState = (world: World, opts: NewGameOptions): GameStat
     sunPhase: sunPhaseFor(world),
     players,
     structures,
-    forts: {},
+    walls: {},
+    woodCut: {},
     units,
     nextUnitId,
     wolves: [],
@@ -246,9 +257,9 @@ export const createInitialState = (world: World, opts: NewGameOptions): GameStat
     wolvesSpawned: 0,
     rng: world.seed ^ 0x5eed,
     log: [],
+    bubbles: [],
     battles: [],
     nextBattleId: 1,
-    lastBeat: [null, null],
     status: 'playing',
     result: null,
     lastLoss: [null, null],

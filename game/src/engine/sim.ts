@@ -1,27 +1,22 @@
 // The clock: one fixed step of the whole world. Everything that happens over time happens here.
-import { RESOURCES, TIME } from '../rules';
+import { TIME } from '../rules';
 import { log } from './actions';
-import { incomeSources } from './logic';
 import type { World } from './mapgen';
 import { advancePopulation, shrinkIfStarving, totalPop } from './population';
 import { advanceResearch } from './research';
 import { advanceHunts, advanceUnits } from './movement';
 import { advanceWorkers } from './workers';
+import { advanceProduction } from './production';
 import { advanceBurns } from './burning';
 import { advanceWolves } from './wolves';
 import { runAi } from './ai';
 import type { GameResult, GameState, PlayerId } from './state';
 
-/** Pay each player's income once per production beat. */
-const payBeats = (world: World, s: GameState) => {
+/** Once a minute (a beat), a player over the food or housing limit loses a person. Goods come item by item (production.ts). */
+const checkStarving = (world: World, s: GameState) => {
   if (Math.floor(s.time / TIME.beat + 1e-9) <= s.beats) return;
   s.beats++;
-  for (const p of [0, 1] as PlayerId[]) {
-    const { total } = incomeSources(world, s, p);
-    for (const r of RESOURCES) s.players[p].resources[r] += total[r];
-    s.lastBeat[p] = { player: p, time: s.time, gained: total };
-    shrinkIfStarving(world, s, p);
-  }
+  for (const p of [0, 1] as PlayerId[]) shrinkIfStarving(world, s, p);
 };
 
 /** AI players think every TIME.aiInterval seconds (player 1 half an interval after player 0). */
@@ -72,7 +67,8 @@ export const tick = (world: World, state: GameState): GameState => {
   advanceBurns(world, s);
   advanceResearch(s);
   advancePopulation(world, s);
-  payBeats(world, s);
+  advanceProduction(world, s);
+  checkStarving(world, s);
   const after = runAis(world, s);
   checkEnd(after);
   return after;

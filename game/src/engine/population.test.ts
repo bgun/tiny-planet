@@ -22,7 +22,7 @@ const twoTowns = (dist = 6) => {
   const path = landPath(world, a, far);
   const s = rich(state);
   for (const t of path.slice(1, -1)) s.structures[t] = { kind: 'road' };
-  s.structures[far] = { kind: 'settlement', owner: 0, capital: false, paid: {}, level: 1, villagers: 2, growth: 0 } as Structure;
+  s.structures[far] = { kind: 'settlement', owner: 0, capital: false, paid: {}, villagers: 2, growth: 0 } as Structure;
   settlementAt(s, a).villagers = 2;
   return { world, s, a, b: far, path };
 };
@@ -145,7 +145,7 @@ describe('settlements are rare', () => {
     expect(settlementCost(s, 0)).toEqual({ food: 25, wood: 25, ore: 25 });
     const three = structuredClone(s);
     const spare = Object.keys(three.structures).find((t) => three.structures[Number(t)].kind === 'road')!;
-    three.structures[Number(spare)] = { kind: 'settlement', owner: 0, capital: false, paid: {}, level: 1, villagers: 0, growth: 0 } as Structure;
+    three.structures[Number(spare)] = { kind: 'settlement', owner: 0, capital: false, paid: {}, villagers: 0, growth: 0 } as Structure;
     expect(settlementCost(three, 0)).toEqual({ food: 63, wood: 63, ore: 63 });
   });
 });

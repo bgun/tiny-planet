@@ -1,11 +1,10 @@
 // What players do. Pure: (world, state, player, action) → new state. Time passing is in sim.ts.
-import { ECONOMY, FORTIFICATIONS, FORTIFIED_HEX, RESOURCES, TERRAIN, type BuildingId, type Resources, type TechId, type UnitId } from '../rules';
+import { ECONOMY, RESOURCES, WALLS, TERRAIN, type BuildingId, type Resources, type TechId, type UnitId } from '../rules';
 import {
-  addResources,
   buildingDef,
   checkBuilding,
-  checkFortifyHex,
-  checkFortifySettlement,
+  checkWall,
+  checkWallUpgrade,
   checkMove,
   checkResearch,
   checkRestore,
@@ -37,10 +36,10 @@ export type Action =
   | { type: 'move'; unitIds: number[]; to: number }
   /** Chase a visible wolf with units sharing a tile, until it's caught, reaches a mountain, or day hides it. */
   | { type: 'hunt'; unitIds: number[]; wolfId: number }
-  /** Upgrade your settlement's fortification one level (Settlement → Stronghold → Fortress → Citadel). */
-  | { type: 'fortifySettlement'; tile: number }
-  /** Build walls on a hex next to your settlement. */
-  | { type: 'fortifyHex'; tile: number }
+  /** Build a wooden wall on a hex (needs Wood Fortification). */
+  | { type: 'buildWall'; tile: number }
+  /** Upgrade your wooden wall to stone (needs Masonry). */
+  | { type: 'upgradeWall'; tile: number }
   /** Upgrade your building in place (farm → granary, quarry → mine). */
   | { type: 'upgradeBuilding'; tile: number }
   | { type: 'disband'; tile: number }
@@ -66,6 +65,12 @@ const gain = (state: GameState, p: PlayerId, amount: Resources) => {
 export const log = (state: GameState, text: string, player: PlayerId | null = null) => {
   state.log.push({ time: state.time, player, text });
   if (state.log.length > 60) state.log.splice(0, state.log.length - 60);
+};
+
+/** Something on `tile` speaks up: a short speech bubble over it for a few seconds. */
+export const say = (state: GameState, tile: number, text: string) => {
+  state.bubbles.push({ time: state.time, tile, text });
+  if (state.bubbles.length > 20) state.bubbles.splice(0, state.bubbles.length - 20);
 };
 
 /** Player `p` does something. Either player may act at any time. */
@@ -107,11 +112,11 @@ export const applyAction = (world: World, state: GameState, p: PlayerId, action:
         owner: p,
         capital: false,
         paid: cost,
-        level: 1,
         villagers: ECONOMY.settlementPop,
         growth: 0,
       };
       log(s, `${player.name} founded a settlement`, p);
+      say(s, action.tile, 'New home!');
       break;
     }
     case 'train': {
@@ -122,6 +127,7 @@ export const applyAction = (world: World, state: GameState, p: PlayerId, action:
       if (town.kind === 'settlement') town.villagers -= def.popCost;
       s.units.push({ id: s.nextUnitId++, owner: p, type: action.unit, tile: action.tile, path: [], progress: 0, stepTime: 0, speed: 0 });
       log(s, `${player.name} trained a ${def.name}`, p);
+      say(s, action.tile, 'Ready!');
       break;
     }
     case 'move': {
@@ -146,22 +152,23 @@ export const applyAction = (world: World, state: GameState, p: PlayerId, action:
       orderMove(world, s, units, wolf.tile);
       break;
     }
-    case 'fortifySettlement': {
-      const up = checkFortifySettlement(s, p, action.tile);
-      if (!up) throw new IllegalActionError("Can't fortify that");
-      ensure(up.check);
-      const def = FORTIFICATIONS[up.to - 1];
-      const town = s.structures[action.tile];
-      pay(s, p, def.cost);
-      if (town.kind === 'settlement') s.structures[action.tile] = { ...town, level: up.to, paid: addResources(town.paid, def.cost) };
-      log(s, `${player.name} fortified a settlement into a ${def.name}`, p);
+    case 'buildWall': {
+      ensure(checkWall(world, s, p, action.tile));
+      pay(s, p, WALLS.wood.cost);
+      s.walls[action.tile] = { owner: p, material: 'wood', damage: 0 };
+      log(s, `${player.name} built a wooden wall`, p);
+      say(s, action.tile, 'Walled!');
       break;
     }
-    case 'fortifyHex': {
-      ensure(checkFortifyHex(world, s, p, action.tile));
-      pay(s, p, FORTIFIED_HEX.cost);
-      s.forts[action.tile] = p;
-      log(s, `${player.name} fortified a hex`, p);
+    case 'upgradeWall': {
+      const check = checkWallUpgrade(s, p, action.tile);
+      if (check === undefined) throw new IllegalActionError('No wooden wall of yours there');
+      ensure(check);
+      pay(s, p, WALLS.stone.cost);
+      // Rebuilt in stone: any siege damage is repaired too.
+      s.walls[action.tile] = { owner: p, material: 'stone', damage: 0 };
+      log(s, `${player.name} upgraded a wall to stone`, p);
+      say(s, action.tile, 'Stone wall!');
       break;
     }
     case 'upgradeBuilding': {
@@ -172,6 +179,7 @@ export const applyAction = (world: World, state: GameState, p: PlayerId, action:
       pay(s, p, buildingDef(up.to).cost);
       s.structures[action.tile] = { kind: 'building', owner: p, building: up.to };
       log(s, `${player.name} upgraded a ${from.kind === 'building' ? buildingDef(from.building).name : ''} to a ${buildingDef(up.to).name}`, p);
+      say(s, action.tile, `${buildingDef(up.to).name}!`);
       break;
     }
     case 'disband': {

@@ -12,7 +12,7 @@ export const TIME = {
   dayOptions: [null, 10, 15, 20] as (number | null)[],
   /** The AI thinks every this many seconds. */
   aiInterval: 4,
-  /** Steps starting or ending off road (a settlement or fortified hex) take this many times as long. */
+  /** Steps starting or ending off road (a settlement) take this many times as long. */
   offRoadFactor: 2,
   /** Steps on or off open land (no road) take this many times as long. */
   openLandFactor: 1.5,

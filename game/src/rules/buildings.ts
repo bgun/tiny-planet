@@ -69,3 +69,9 @@ export const BUILDINGS = {
 } satisfies Record<string, BuildingDef>;
 
 export type BuildingId = keyof typeof BUILDINGS;
+
+/**
+ * Wood in each forest hex: 6–8 minutes of a forest lumber camp (6 a minute), fixed per hex. Once a camp has taken it
+ * all the forest is cut down to stumps: the hex stays forest (dark green, farms do as before) but makes no more wood.
+ */
+export const FOREST_WOOD = { min: 36, max: 48 };

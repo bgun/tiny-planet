@@ -2,7 +2,7 @@ import { income } from '../engine/logic';
 import { foodCap, housing, settlementsOf, totalPop } from '../engine/population';
 import { isDark } from '../engine/sun';
 import { RESOURCES } from '../rules';
-import { dayFraction, dayOf, mmss, nextBeatIn } from './clock';
+import { dayFraction, dayOf } from './clock';
 import { fmt, ICON } from './format';
 import type { GameApi, Session } from './useGame';
 
@@ -64,10 +64,6 @@ export const Hud = ({ session, game, onMenu }: { session: Session; game: GameApi
           <span className="text-2xs text-slate-400">
             🌾{foodCap(world, state, game.me)} 🏠{housing(state, game.me)}
           </span>
-        </span>
-        <span className="flex flex-col items-center leading-tight">
-          <span>⏱{mmss(nextBeatIn(state.time))}</span>
-          <span className="text-2xs text-slate-400">harvest</span>
         </span>
       </div>
     </div>

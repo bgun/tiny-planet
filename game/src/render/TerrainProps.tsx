@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useThree } from '@react-three/fiber';
 import type { World } from '../engine/mapgen';
+import { isFelled } from '../engine/logic';
 import type { GameState } from '../engine/state';
 import { TERRAIN } from '../rules';
 import { withTorchlight } from './torchlight';
@@ -20,6 +21,8 @@ const TREE_SPOTS: [number, number][] = [
   [-0.3, -0.3],
 ];
 
+const STUMP_SPOTS: [number, number][] = [...TREE_SPOTS, [0.5, -0.12], [-0.5, -0.05], [0.25, 0.5], [-0.12, 0.55]];
+
 const place = (tile: World['tiles'][number], dx: number, dz: number, scale: THREE.Vector3, yaw = 0) => {
   const q = tileQuaternion(tile);
   const size = tileSize(tile);
@@ -29,16 +32,30 @@ const place = (tile: World['tiles'][number], dx: number, dz: number, scale: THRE
   return new THREE.Matrix4().compose(pos, rot, scale);
 };
 
-/** `cleared`: tiles whose trees were cut down to make room for a building or settlement. */
-export const buildInstances = (world: World, cleared: ReadonlySet<number> = new Set()) => {
+/**
+ * `cleared`: tiles whose trees were cut down to make room for a building or settlement. `felled`: forests whose wood
+ * is used up, left as stumps (around any building on them).
+ */
+export const buildInstances = (world: World, cleared: ReadonlySet<number> = new Set(), felled: ReadonlySet<number> = new Set()) => {
   const trees: Instance[] = [];
+  const stumps: Instance[] = [];
   const peaks: Instance[] = [];
   const caps: Instance[] = [];
   const bigCaps: Instance[] = [];
   for (const tile of world.tiles) {
     const props = TERRAIN[tile.terrain].props;
     const size = tileSize(tile);
-    if (props === 'trees') {
+    if (props === 'trees' && felled.has(tile.id)) {
+      // Stumps where the trees stood (and in the gaps), leaving the middle free for a building.
+      for (let i = 1; i < STUMP_SPOTS.length; i++) {
+        const [dx, dz] = STUMP_SPOTS[i];
+        const r = size * (0.09 + tileHash(tile.id, i + 20) * 0.05);
+        stumps.push({
+          matrix: place(tile, dx, dz, new THREE.Vector3(r, size * (0.06 + tileHash(tile.id, i + 30) * 0.05), r), tileHash(tile.id, i) * 3),
+          color: new THREE.Color().setHSL(0.08, 0.35, 0.26 + tileHash(tile.id, i + 40) * 0.08),
+        });
+      }
+    } else if (props === 'trees') {
       if (cleared.has(tile.id)) continue;
       const count = 3 + Math.floor(tileHash(tile.id, 1) * 3);
       for (let i = 0; i < count; i++) {
@@ -64,10 +81,11 @@ export const buildInstances = (world: World, cleared: ReadonlySet<number> = new 
       }
     }
   }
-  return { trees, peaks, caps, bigCaps };
+  return { trees, stumps, peaks, caps, bigCaps };
 };
 
 // Unit-sized geometries with their base at y = 0; instances scale them.
+const stumpGeometry = new THREE.CylinderGeometry(0.8, 1, 1, 6).translate(0, 0.5, 0);
 const treeGeometry = new THREE.ConeGeometry(0.33, 0.75, 6).translate(0, 0.375, 0);
 const peakGeometry = new THREE.ConeGeometry(1, 1, 5).translate(0, 0.5, 0);
 /** The top 35% of the peak cone, same apex, slightly fatter to avoid z-fighting. */
@@ -117,13 +135,22 @@ export const clearedTilesKey = (state: GameState) =>
 export const TerrainProps = ({ world, state }: { world: World; state: GameState }) => {
   // Trees make way for buildings and settlements (roads keep theirs). Only rebuilt when that set of tiles changes.
   const clearedKey = clearedTilesKey(state);
-  const { trees, peaks, caps, bigCaps } = useMemo(
-    () => buildInstances(world, new Set(clearedKey ? clearedKey.split(',').map(Number) : [])),
-    [world, clearedKey],
+  const felledKey = Object.keys(state.woodCut)
+    .filter((t) => isFelled(world, state, Number(t)))
+    .join(',');
+  const { trees, stumps, peaks, caps, bigCaps } = useMemo(
+    () =>
+      buildInstances(
+        world,
+        new Set(clearedKey ? clearedKey.split(',').map(Number) : []),
+        new Set(felledKey ? felledKey.split(',').map(Number) : []),
+      ),
+    [world, clearedKey, felledKey],
   );
   return (
     <group>
       <Instanced key={`t${trees.length}`} geometry={treeGeometry} items={trees} />
+      <Instanced key={`s${stumps.length}`} geometry={stumpGeometry} items={stumps} />
       <Instanced key={`p${peaks.length}`} geometry={peakGeometry} items={peaks} />
       <Instanced key={`c${caps.length}`} geometry={capGeometry} items={caps} roughness={0.6} />
       <Instanced key={`b${bigCaps.length}`} geometry={bigCapGeometry} items={bigCaps} roughness={0.6} />

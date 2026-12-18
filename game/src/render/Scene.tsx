@@ -4,12 +4,14 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls, Stars } from '@react-three/drei';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import type { World } from '../engine/mapgen';
-import type { GameState } from '../engine/state';
+import type { GameState, PlayerId } from '../engine/state';
 import { Planet } from './Planet';
 import { TerrainProps } from './TerrainProps';
 import { Clouds } from './Clouds';
 import { Structures } from './Structures';
 import { Units } from './Units';
+import { UnitMarkers } from './UnitMarkers';
+import { TorchFlames } from './TorchFlames';
 import { Puffs } from './Puffs';
 import { Highlights, type TileMark } from './Highlights';
 import { Sun } from './Sun';
@@ -18,6 +20,8 @@ import { TorchShadows } from './TorchShadows';
 import { Wolves } from './Wolves';
 import { Fire } from './Fire';
 import { SettlementLabels } from './SettlementLabels';
+import { BuildingRings } from './BuildingRings';
+import { SpeechBubbles } from './SpeechBubbles';
 import { cameraStore } from './cameraStore';
 import { PLANET_RADIUS } from './geometry';
 
@@ -134,7 +138,7 @@ export interface SceneProps {
   selected: number | null;
   selectedUnits: number[] | null;
   /** The player this device controls. */
-  me: number;
+  me: PlayerId;
   marks: TileMark[];
   focus: FocusRequest | null;
   onTileTap: (tile: number) => void;
@@ -171,6 +175,8 @@ export const Scene = ({ world, state, selected, selectedUnits, me, marks, focus,
       <TerrainProps world={world} state={state} />
       <Structures world={world} state={state} />
       <Units world={world} state={state} selectedUnits={selectedUnits} me={me} />
+      <UnitMarkers world={world} state={state} />
+      <TorchFlames world={world} state={state} />
       <Torchlight world={world} time={state.time} phase={state.sunPhase} />
       <TorchShadows world={world} state={state} />
       <Wolves world={world} state={state} />
@@ -180,6 +186,8 @@ export const Scene = ({ world, state, selected, selectedUnits, me, marks, focus,
       <Highlights world={world} selected={selected} marks={marks} />
       <Clouds seed={world.seed} time={state.time} phase={state.sunPhase} />
     </Canvas>
+    <BuildingRings world={world} state={state} me={me} />
     <SettlementLabels world={world} state={state} />
+    <SpeechBubbles world={world} state={state} me={me} />
   </div>
 );

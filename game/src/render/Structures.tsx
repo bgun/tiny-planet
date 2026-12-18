@@ -3,11 +3,13 @@ import * as THREE from 'three';
 import { useThree } from '@react-three/fiber';
 import type { World } from '../engine/mapgen';
 import type { GameState, Structure } from '../engine/state';
-import { ECONOMY, FORTIFICATIONS, TERRAIN } from '../rules';
+import { ECONOMY, TERRAIN } from '../rules';
 import { buildingDef } from '../engine/logic';
 import { PLANET_RADIUS, tileHash, tileQuaternion, tileRadius, tileSize, tileTop } from './geometry';
 import { addPlacement, BURNED, ModelGroups, type Placement } from './Models';
 import { torchStore } from './torchStore';
+import { Walls } from './Walls';
+import { lightPoint, structureTorches } from './torchSpots';
 import { withTorchlight } from './torchlight';
 
 /** Roads and bridges take torchlight like everything else. */
@@ -118,13 +120,12 @@ const RoadNetwork = ({ world, state }: { world: World; state: GameState }) => {
   );
 };
 
-// --- Settlements, buildings & walls: Blender models (see models/README.md) -----------------------
+// --- Settlements & buildings: Blender models (see models/README.md) -----------------------
 
 /** Blender units → tile sizes. Settlements nearly fill their hex; buildings are smaller. */
 const SETTLEMENT_SCALE = 1.15;
 const BUILDING_SCALE = 1.5;
 const MOUNTAIN_BUILDING_SCALE = 1.1;
-const WALL_HEIGHT = 0.9;
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 const placeOnTile = (world: World, tile: number, scale: number, offset = new THREE.Vector3()) => {
@@ -137,43 +138,6 @@ const placeOnTile = (world: World, tile: number, scale: number, offset = new THR
 };
 
 /** The two corners an adjacent pair of tiles share (their common edge). */
-const sharedEdge = (world: World, a: number, b: number): [THREE.Vector3, THREE.Vector3] | null => {
-  const cb = world.tiles[b].corners;
-  const shared = world.tiles[a].corners.filter((c) => cb.some((d) => Math.abs(c[0] - d[0]) + Math.abs(c[1] - d[1]) + Math.abs(c[2] - d[2]) < 1e-6));
-  if (shared.length < 2) return null;
-  return [new THREE.Vector3(...shared[0]), new THREE.Vector3(...shared[1])];
-};
-
-/** Wall segments along the outer edge of each player's fortified area (fortified hexes + the settlements they touch). */
-const wallPlacements = (world: World, state: GameState): Placement[] => {
-  const out: Placement[] = [];
-  for (const [key, owner] of Object.entries(state.forts)) {
-    const tile = Number(key);
-    const inRegion = (t: number) => {
-      const st = state.structures[t];
-      return state.forts[t] === owner || (st?.kind === 'settlement' && st.owner === owner);
-    };
-    const t = world.tiles[tile];
-    const r = tileRadius(t);
-    const s = tileSize(t);
-    for (const nb of t.neighbors) {
-      if (inRegion(nb)) continue;
-      const edge = sharedEdge(world, tile, nb);
-      if (!edge) continue;
-      // Pull the wall slightly inside the fortified hex so it sits on its edge, not over the neighbor.
-      const center = new THREE.Vector3(...t.center);
-      const [a, b] = edge.map((c) => c.lerp(center, 0.06).normalize().multiplyScalar(r));
-      const mid = a.clone().add(b).multiplyScalar(0.5);
-      const xAxis = b.clone().sub(a).normalize();
-      const yAxis = mid.clone().normalize();
-      const zAxis = xAxis.clone().cross(yAxis).normalize();
-      const rot = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis));
-      out.push({ matrix: new THREE.Matrix4().compose(mid, rot, new THREE.Vector3(a.distanceTo(b), s * WALL_HEIGHT, s * WALL_HEIGHT)) });
-    }
-  }
-  return out;
-};
-
 const StructureModels = ({ world, state }: { world: World; state: GameState }) => {
   const groups = useMemo(() => {
     const out = new Map<string, Placement[]>();
@@ -181,7 +145,7 @@ const StructureModels = ({ world, state }: { world: World; state: GameState }) =
       const tile = Number(key);
       if (st.kind === 'settlement') {
         const team = new THREE.Color(state.players[st.owner].color);
-        addPlacement(out, FORTIFICATIONS[st.level - 1].model, { matrix: placeOnTile(world, tile, SETTLEMENT_SCALE), team });
+        addPlacement(out, 'settlement_1', { matrix: placeOnTile(world, tile, SETTLEMENT_SCALE), team });
       } else if (st.kind === 'building') {
         const team = new THREE.Color(state.players[st.owner].color);
         // On mountains, tuck the building beside the peak.
@@ -196,15 +160,9 @@ const StructureModels = ({ world, state }: { world: World; state: GameState }) =
         addPlacement(out, st.burned ? `${model}${BURNED}` : model, { matrix, team });
       }
     }
-    // Every standing building and settlement glows a little at night (burned ones are dark).
-    torchStore.lamps = Object.entries(state.structures)
-      .filter(([, st]) => st.kind === 'settlement' || (st.kind === 'building' && !st.burned && !st.site))
-      .map(([key]) => {
-        const t = world.tiles[Number(key)];
-        return tileTop(t).addScaledVector(new THREE.Vector3(...t.center), tileSize(t) * 0.6);
-      });
-    const walls = wallPlacements(world, state);
-    if (walls.length) out.set('wall', walls);
+    // Every standing building and settlement has a torch beside it from twilight to sunrise; it lights the building
+    // (on a mountain, the building rather than the peak). Burned ones and sites are dark.
+    torchStore.lamps = structureTorches(world, state).map((t) => lightPoint(t, t.stick + t.flame));
     return out;
   }, [world, state]);
   return <ModelGroups groups={groups} />;
@@ -213,6 +171,7 @@ const StructureModels = ({ world, state }: { world: World; state: GameState }) =
 export const Structures = ({ world, state }: { world: World; state: GameState }) => (
   <group>
     <RoadNetwork world={world} state={state} />
+    <Walls world={world} state={state} />
     <Suspense fallback={null}>
       <StructureModels world={world} state={state} />
     </Suspense>

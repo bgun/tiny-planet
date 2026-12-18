@@ -7,10 +7,11 @@ import type { TechDef } from './types';
 export const TECHS = {
   pottery: { name: 'Pottery', description: 'Upgrade farms to granaries (double food).', time: 60, requires: [] },
   mining: { name: 'Mining', description: 'Upgrade quarries to mines (double ore).', time: 60, requires: [] },
-  masonry: { name: 'Masonry', description: 'Unlocks Fortress walls.', time: 300, requires: [] },
+  woodFortification: { name: 'Wood Fortification', description: 'Build wooden walls on your hexes.', time: 120, requires: [] },
+  masonry: { name: 'Masonry', description: 'Upgrade wooden walls to stone.', time: 300, requires: [] },
   writing: { name: 'Writing', description: 'Unlocks Library.', time: 360, requires: [] },
   horsebackRiding: { name: 'Horseback Riding', description: 'Unlocks Horseman (with Stables).', time: 480, requires: [] },
-  engineering: { name: 'Engineering', description: 'Allows bridges across shallows, and Citadels.', time: 660, requires: ['masonry'] },
+  engineering: { name: 'Engineering', description: 'Allows bridges across shallows.', time: 660, requires: ['masonry'] },
 } satisfies Record<string, TechDef>;
 
 export type TechId = keyof typeof TECHS;

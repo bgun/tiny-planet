@@ -1,5 +1,6 @@
 // Villagers walking out to build: from the nearest settlement along the roads to a building site, then building it.
 import { ECONOMY, TIME } from '../rules';
+import { say } from './actions';
 import type { World } from './mapgen';
 import { findPath, stepSeconds } from './movement';
 import { returnVillager } from './population';
@@ -7,7 +8,7 @@ import type { GameState, PlayerId } from './state';
 
 /** Send a villager from settlement `from` to the site on `site`. */
 export const sendWorker = (world: World, state: GameState, owner: PlayerId, from: number, site: number) => {
-  const path = findPath(world, state, from, site) ?? [site];
+  const path = findPath(world, state, from, site, owner) ?? [site];
   state.workers.push({
     id: state.nextWorkerId++,
     owner,
@@ -46,11 +47,12 @@ export const advanceWorkers = (world: World, state: GameState) => {
     done();
   }
   // Sites with their villager on hand get built.
-  for (const s of Object.values(state.structures)) {
+  for (const [key, s] of Object.entries(state.structures)) {
     if (s.kind !== 'building' || !s.site?.arrived) continue;
     s.site.left -= TIME.tick;
     if (s.site.left > 1e-6) continue;
     delete s.site;
+    say(state, Number(key), 'Built!');
     if (s.burned) {
       delete s.burned;
       delete s.burnedAt;

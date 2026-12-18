@@ -1,6 +1,5 @@
 // What happens when units arrive on a tile: duels with rival troops, then capturing or setting fire.
-import { FORTIFICATIONS } from '../rules';
-import { log } from './actions';
+import { log, say } from './actions';
 import { startBurn } from './burning';
 import { isDark } from './sun';
 import { killWolf } from './wolves';
@@ -36,7 +35,7 @@ export const duelWinChance = (attackers: number[], defenders: number[], fort: nu
 };
 
 /** Fight the rival troops on `tile`. Returns the surviving attackers (empty if they lost). */
-const fight = (state: GameState, attackers: Unit[], tile: number): Unit[] => {
+export const fight = (state: GameState, attackers: Unit[], tile: number): Unit[] => {
   const p = attackers[0].owner;
   const defenders = state.units.filter((u) => u.tile === tile && u.owner !== p).sort(strongestFirst);
   const defenderId = defenders[0].owner;
@@ -76,6 +75,8 @@ const fight = (state: GameState, attackers: Unit[], tile: number): Unit[] => {
   if (state.battles.length > MAX_BATTLES_KEPT) state.battles.splice(0, state.battles.length - MAX_BATTLES_KEPT);
   const name = state.players[p].name;
   log(state, `${name} ${att.length ? 'won' : 'lost'} a battle (lost ${lostA.length}, killed ${lostD.length})`, p);
+  // Whoever is left standing on the tile speaks.
+  say(state, tile, att.length ? 'Victory!' : 'Held!');
   return att;
 };
 
@@ -97,16 +98,12 @@ export const arrive = (world: World, state: GameState, units: Unit[], tile: numb
     const settler = [...movers].sort(strongestFirst).at(-1)!;
     state.units = state.units.filter((u) => u.id !== settler.id);
     movers = movers.filter((u) => u.id !== settler.id);
-    captured = s.capital ? 'Capital' : FORTIFICATIONS[s.level - 1].name;
+    captured = s.capital ? 'Capital' : 'Settlement';
     state.lastLoss[s.owner] = 'conquest';
     state.structures[tile] = { ...s, owner: p, capital: false, villagers: s.villagers + 1 };
   } else if (s?.kind === 'building' && s.owner !== p && !s.burned && movers.some((u) => u.path.length <= 1)) {
     // Troops stopping on a rival building set it alight; troops just passing through don't.
     startBurn(state, tile, p);
-  }
-  if (state.forts[tile] !== undefined && state.forts[tile] !== p) {
-    state.forts[tile] = p;
-    captured ??= 'Fortified hex';
   }
   for (const u of movers) u.tile = tile;
   // Catching a wolf: troops stepping onto a visible (night-time) wolf kill it.
@@ -117,6 +114,7 @@ export const arrive = (world: World, state: GameState, units: Unit[], tile: numb
   for (const u of movers) if (u.hunting !== undefined && !state.wolves.some((w) => w.id === u.hunting)) delete u.hunting;
   if (captured) {
     log(state, `${state.players[p].name} captured a ${captured}`, p);
+    say(state, tile, 'Captured!');
     if (justFought) report.captured = captured;
   }
 };

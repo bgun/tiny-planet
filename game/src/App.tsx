@@ -3,7 +3,6 @@ import { techDef } from './engine/logic';
 import { researchLeft } from './engine/research';
 import { Scene } from './render/Scene';
 import { BattleCard } from './ui/BattleCard';
-import { BeatToast } from './ui/BeatToast';
 import { mmss } from './ui/clock';
 import { GameOver } from './ui/GameOver';
 import { Hud } from './ui/Hud';
@@ -59,7 +58,6 @@ export default function App() {
       />
 
       <Hud session={session} game={game} onMenu={() => setMenuOpen(true)} />
-      <BeatToast beat={game.beat} />
 
       {game.toast && (
         <div className="pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top)+12rem)] flex justify-center">
@@ -102,7 +100,7 @@ export default function App() {
               🔬{' '}
               {me.researching
                 ? `${techDef(me.researching).name} · ${mmss(researchLeft(state, game.me, me.researching))}`
-                : 'Pick research'}
+                : 'Research'}
             </button>
           </div>
         </div>

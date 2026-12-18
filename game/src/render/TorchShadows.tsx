@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import type { World } from '../engine/mapgen';
 import { hexDistances } from '../engine/mapgen';
 import { sunHeight } from '../engine/sun';
+import { isFelled } from '../engine/logic';
 import type { GameState } from '../engine/state';
 import { TIME, TORCHES } from '../rules';
 import { tileSize, tileTop } from './geometry';
@@ -48,7 +49,8 @@ const material = new THREE.MeshBasicMaterial({
 });
 
 export const TorchShadows = ({ world, state }: { world: World; state: GameState }) => {
-  const clearedKey = clearedTilesKey(state);
+  // Building and settlement tiles, plus forests cut down to stumps: no trees there to cast shadows.
+  const clearedKey = [clearedTilesKey(state), ...Object.keys(state.woodCut).filter((t) => isFelled(world, state, Number(t)))].filter(Boolean).join(',');
   // Everything that can cast a torch shadow, by tile: trees (from the terrain props) and buildings/settlements.
   const casters = useMemo(() => {
     const byTile = new Map<number, Caster[]>();

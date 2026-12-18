@@ -1,6 +1,6 @@
 // Fires: a wolf or rival unit standing on an undefended building burns it down after WOLVES.burnTime seconds.
 import { WOLVES } from '../rules';
-import { log } from './actions';
+import { log, say } from './actions';
 import { buildingDef } from './logic';
 import type { World } from './mapgen';
 import { isDark } from './sun';
@@ -40,6 +40,7 @@ const advanceRavaging = (world: World, state: GameState) => {
     state.lastLoss[s.owner] = 'wolves';
     const owner = state.players[s.owner].name;
     log(state, `Wolves destroyed ${owner === 'You' ? 'your' : `${owner}'s`} ${s.capital ? 'capital' : 'settlement'}`, s.owner);
+    say(state, tile, 'Destroyed!');
   }
 };
 
@@ -69,5 +70,6 @@ export const advanceBurns = (world: World, state: GameState) => {
     // "You" is the human player's name vs the AI: "your Farm", not "You's Farm".
     const whose = owner === 'You' ? 'your' : `${owner}'s`;
     log(state, `${who} burned ${whose} ${buildingDef(s.building).name}`, s.owner);
+    say(state, Number(key), 'Burned down!');
   }
 };

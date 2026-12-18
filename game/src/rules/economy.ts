@@ -8,7 +8,7 @@ export const ECONOMY = {
 
   /** Food limit = capitalFeeds + floor(food income / foodPerPop); people are capped by the lower of food and housing. */
   foodPerPop: 1,
-  /** Seconds for a settlement to grow one villager (while food allows). Separate from the harvest timer. */
+  /** Seconds for a settlement to grow one villager (while food allows).. */
   growthSeconds: 30,
   /** Spare food speeds growth: +20% per spare food beyond the first, up to 3× (one villager every 10 s). */
   growthBoostPerSpareFood: 0.2,
